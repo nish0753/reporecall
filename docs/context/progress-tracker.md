@@ -209,6 +209,52 @@ Units 1–5 are complete; each ended with tests green (Python 162, vitest 24, li
   palette and follows `prefers-color-scheme`.
 - Checked by screenshots in both themes, local and cloud mode. See `ui-context.md`.
 
+## Phase 6 (2026-12-08): file attachments, built (not yet committed or deployed)
+
+Built from the user's spec (written against `6e759ba`). Units, in order, each verified on
+its own:
+
+1. **Text formats in `save_document`:** `.md .txt .json .csv .html`, a 2 MiB cap, and
+   notes filenames `YYYY-MM-DD_<slug>.<ext>` for those suffixes.
+2. **Viewer serving:** HTML (and every other non-inline type) is download-only; the regression
+   test pins this.
+3. **Tool text:** `save_document` docstring + `INSTRUCTIONS`.
+4. **`harness/fetch_url.py`:** an SSRF-guarded HTTPS fetcher with a table test. No tool yet.
+5. **`attach_file_from_url`** tool with per-file cap and cloud quota.
+6. **`get_download_url`:** `gateway.object_url` and the tool.
+7. **UI:** a download card for non-viewable files, and bucket attachments in the cloud tree.
+
+Decisions (spec left these to the implementer):
+- `read_vault` returns `.csv` as text but not `.html`: an HTML dump is stored and
+  downloadable, but a stray `read_vault` won't pull 2 MiB of markup into the model's context.
+- Viewer: only png/jpg/jpeg/svg/pdf render inline (as before). Everything else, `.html`
+  included, is `application/octet-stream` + `Content-Disposition: attachment`, whatever
+  `?download=` says. In cloud mode, HTML saved with `save_document` is a `documents` row;
+  the UI downloads it as a Blob and never renders it.
+- Attachments go to `<space>/<folder>/attachments/<filename>`; in the flat notes space they
+  sit at the top level and must match the dated-notes pattern, because flat listings drop
+  any path with a `/`.
+- Attachment types are an allowlist (documents, images, audio/video, text, html); no
+  archives or executables, so an injected prompt can't plant a binary for the user to run.
+- `attach_file_from_url` runs in both modes with the same SSRF guard: per-file cap 25 MiB,
+  and on the hosted server a 250 MiB bucket quota per user, with the headroom given in
+  the error. A local vault has no quota.
+- `get_download_url`: cloud bucket files get the InsForge signed CDN URL (TTL measured live
+  at 1 h, stated in the tool's reply); cloud text documents and local files get the viewer
+  link / local file path instead.
+- Found while building (beyond the spec): allowing `.json` would have let `save_document`
+  overwrite `manifest.json`, so that's refused; the cloud viewer's tree didn't list bucket
+  files at all (a fifth gate), so it now lists them via the storage API.
+
+Verification:
+- Python 265 passed (incl. a 28-case SSRF table, the HTML-as-attachment regression test,
+  and a hosted-server test that the metadata IP is refused), vitest 30, lint/format clean.
+- Live against InsForge: a real fetch (python.org PNG) through the pinned connection,
+  usage grew by exactly its size, the signed URL returned identical bytes, and a user-token
+  bucket listing returned only that user's keys even without a prefix.
+- Headless Chrome: local and cloud viewers list attachments, show images, show CSV
+  verbatim, and save HTML/MP3 through Download without navigating or rendering.
+
 ## In Progress
 
 - None.
@@ -223,6 +269,12 @@ Units 1–5 are complete; each ended with tests green (Python 162, vitest 24, li
 - Later: Q&A on notes (open question).
 
 ## Open Questions
+
+- Phase 6: a bucket upload into an existing cloud folder writes no table row, so the
+  `vault:<user>` realtime channel doesn't announce it; the cloud viewer shows a new
+  attachment after a reload. A trigger can't watch the storage table from here; the
+  server could bump the folder row (e.g. an `updated_at`) after `save_binary` if this
+  matters.
 
 - Phase 5: which chatbots can connect?
   - claude.ai: custom connectors (OAuth + DCR).

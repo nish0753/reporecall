@@ -130,10 +130,45 @@ def test_assets(client: TestClient) -> None:
     assert flat.status_code == 200
 
 
+@pytest.mark.parametrize("download", [False, True])
+def test_html_asset_is_served_as_attachment_not_text_html(
+    populated: LocalStorageBackend, clones_root: Path, download: bool
+) -> None:
+    """Security regression: stored HTML must never render on the viewer's origin."""
+    page = "<!DOCTYPE html><script>fetch('/api/vault/tree')</script>"
+    vault.save_document(populated, "handbooks", "web", "demo.html", page)
+    vault.save_document(populated, "notes", "", "2026-12-08_demo.html", page)
+    with TestClient(create_app(populated, clones_root=clones_root)) as c:
+        for url in (
+            "/api/vault/assets/handbooks/web/demo.html",
+            "/api/vault/assets/notes/_/2026-12-08_demo.html",
+            "/api/vault/assets/projects/demo/00_cheatsheet.md",
+        ):
+            r = c.get(url, params={"download": "true"} if download else None)
+            assert r.status_code == 200
+            assert r.headers["content-type"] == "application/octet-stream"
+            assert r.headers["content-disposition"].startswith("attachment;")
+            assert r.headers["x-content-type-options"] == "nosniff"
+            assert "sandbox" in r.headers["content-security-policy"]
+        # Never as a rendered document either.
+        doc = c.get(
+            "/api/vault/file", params={"space": "handbooks", "folder": "web", "path": "demo.html"}
+        )
+        assert doc.status_code == 400
+
+
+def test_csv_is_a_text_document(populated: LocalStorageBackend, clones_root: Path) -> None:
+    vault.save_document(populated, "handbooks", "web", "data.csv", "a,b\n1,2\n")
+    with TestClient(create_app(populated, clones_root=clones_root)) as c:
+        r = c.get(
+            "/api/vault/file", params={"space": "handbooks", "folder": "web", "path": "data.csv"}
+        )
+        assert r.status_code == 200 and r.json()["content"] == "a,b\n1,2\n"
+
+
 @pytest.mark.parametrize(
     ("url", "status"),
     [
-        ("/api/vault/assets/projects/demo/00_cheatsheet.md", 400),
         ("/api/vault/assets/projects/demo/diagrams/missing.png", 404),
         ("/api/vault/assets/projects/demo/..%2F..%2Fsecret.png", 400),
         ("/api/vault/assets/secrets/demo/x.png", 400),

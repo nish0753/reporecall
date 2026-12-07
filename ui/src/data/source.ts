@@ -15,6 +15,11 @@ export interface DataSource {
   fetchCode(repo: string, path: string, start: number, end: number): Promise<CodeSnippet>;
   /** A URL for a binary vault file (diagram, PDF). Cloud URLs are short-lived signed URLs. */
   assetUrl(space: Space, folder: string, path: string, download?: boolean): Promise<string>;
+  /**
+   * Save a vault file to disk. Never renders it on the viewer's origin: local files come as
+   * `attachment`, cloud text documents as a Blob, cloud bucket files via their signed CDN URL.
+   */
+  download(space: Space, folder: string, path: string): Promise<void>;
   /** Local mode: how an AI client launches this machine's MCP server. Cloud: null. */
   localLaunch(): Promise<McpLaunch | null>;
   /**

@@ -80,6 +80,11 @@ pattern repeats.
   Questions → Resume PDF. Resume docs show a "Resume PDF" header button that
   opens an inline preview (open in new tab / download).
 - Notes: flat list under Notes, newest first, showing the title plus date.
+- Files by type (`fileKind` in `lib/vault.ts`): Markdown/JSON are parsed views; `.txt`
+  / `.csv` show verbatim in a mono block; PDFs embed with Open / Download; images show
+  inline with Download; anything else (HTML, audio, video) gets a download-only card that
+  explains why web pages aren't opened. Non-Markdown labels carry their type ("Paper ·
+  PDF"); dated names show without the date in headings.
 - 5-Min Revise: projects show the cheatsheet and the top 3 `03_interview_qa`
   questions per section; resumes show the recall map and grill questions.
   Answers start hidden (click to reveal).

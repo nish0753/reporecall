@@ -113,3 +113,13 @@ class FakeGateway:
         self.calls.append(("list", prefix, {}))
         base = prefix.strip("/") + "/"
         return sorted(p[len(base) :] for p in self.objects if p.startswith(base))
+
+    def object_url(self, path: str) -> str | None:
+        self.calls.append(("object_url", path, {}))
+        return (
+            f"https://cdn.fake/{path}?Expires=3600&Signature=sig" if path in self.objects else None
+        )
+
+    def usage(self, prefix: str) -> int:
+        base = prefix.strip("/") + "/"
+        return sum(len(d) for p, d in self.objects.items() if p.startswith(base))

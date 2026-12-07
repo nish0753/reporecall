@@ -56,6 +56,12 @@ class VaultGateway(Protocol):
     def list_objects(self, prefix: str) -> list[str]:
         """Object paths under `prefix/`, recursive, relative to the prefix."""
 
+    def object_url(self, path: str) -> str | None:
+        """A signed, time-limited CDN URL for an object, or None if there isn't one."""
+
+    def usage(self, prefix: str) -> int:
+        """Total bytes stored under `prefix/` (for per-user quotas)."""
+
 
 # ---------------------------------------------------------------- HTTP implementation
 
@@ -200,9 +206,10 @@ class HttpInsForgeGateway:
                 raise GatewayError(f"InsForge download failed: {type(exc).__name__}") from None
         return self._check(response, "download").content
 
-    def list_objects(self, prefix: str) -> list[str]:
+    def _objects(self, prefix: str) -> list[Row]:
+        """Every object row under `prefix/` (key, size, ...), paged."""
         base = prefix.strip("/") + "/"
-        found: list[str] = []
+        found: list[Row] = []
         offset = 0
         while True:
             response = self._send(
@@ -211,7 +218,25 @@ class HttpInsForgeGateway:
                 params={"prefix": base, "limit": str(LIST_PAGE), "offset": str(offset)},
             )
             page = self._check(response, "list").json().get("data", [])
-            found.extend(o["key"][len(base) :] for o in page if o["key"].startswith(base))
+            found.extend(o for o in page if o["key"].startswith(base))
             if len(page) < LIST_PAGE:
-                return sorted(found)
+                return found
             offset += LIST_PAGE
+
+    def object_url(self, path: str) -> str | None:
+        # The same request as download(), stopping at InsForge's 302 to the signed CDN URL
+        # (measured TTL: 1 hour). Never follow it here: the URL is the product.
+        response = self._send("GET", self._object_path(path))
+        if response.status_code == 404:
+            return None
+        if response.is_redirect:
+            return response.headers.get("location") or None
+        self._check(response, "object url")
+        return None  # served bytes directly: no signed URL to hand out
+
+    def list_objects(self, prefix: str) -> list[str]:
+        cut = len(prefix.strip("/")) + 1
+        return sorted(o["key"][cut:] for o in self._objects(prefix))
+
+    def usage(self, prefix: str) -> int:
+        return sum(int(o.get("size") or 0) for o in self._objects(prefix))

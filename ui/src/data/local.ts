@@ -1,6 +1,7 @@
 // Local mode: the read-only FastAPI viewer API (src/reporecall/web_server.py) and its SSE stream.
 
 import { ApiError, type CodeSnippet, type Doc, type McpLaunch, type Space, type Tree, type VaultEvent } from "../api";
+import { baseName, saveHref } from "../lib/download";
 import { assetUrl } from "../lib/vault";
 import type { DataSource, LiveStatus } from "./source";
 
@@ -38,6 +39,12 @@ export const localSource: DataSource = {
 
   assetUrl: (space, folder, path, download = false) =>
     Promise.resolve(assetUrl(space, folder, path, download)),
+
+  download(space, folder, path) {
+    // The server always answers ?download=true with Content-Disposition: attachment.
+    saveHref(assetUrl(space, folder, path, true), baseName(path));
+    return Promise.resolve();
+  },
 
   subscribe(onEvent: (event: VaultEvent) => void, onStatus: (status: LiveStatus) => void) {
     // watchdog → SSE. EventSource reconnects on its own.

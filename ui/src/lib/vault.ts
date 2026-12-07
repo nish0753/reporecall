@@ -1,5 +1,5 @@
 // Pure helpers: selections, URLs, labels and "just added" tracking. Unit-tested in vault.test.ts.
-import type { CodeRef, CrossQuestion, ProjectMeta, Space } from "../api";
+import { SPACES, type CodeRef, type CrossQuestion, type ProjectMeta, type Space } from "../api";
 
 export interface Selection {
   space: Space;
@@ -107,12 +107,22 @@ function humanize(slug: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** " · PDF" for files that aren't Markdown, so attachments show what they are. */
+function typeSuffix(ext: string): string {
+  return ext === "md" ? "" : ` · ${ext.toUpperCase()}`;
+}
+
 export function fileLabel(path: string): string {
   if (KNOWN_LABELS[path]) return KNOWN_LABELS[path];
-  const base = path.split("/").pop()!.replace(/\.(md|json|pdf|png)$/i, "");
+  const name = path.split("/").pop()!;
+  const m = /^(.+)\.([a-z0-9]+)$/i.exec(name);
+  const base = m ? m[1] : name;
+  const suffix = m ? typeSuffix(m[2].toLowerCase()) : "";
+  const dated = /^\d{4}-\d{2}-\d{2}_(.+)$/.exec(base);
+  if (dated) return humanize(dated[1]) + suffix;
   const numbered = /^(\d+)[_-](.+)$/.exec(base);
-  if (numbered) return `${numbered[1]} · ${humanize(numbered[2])}`;
-  return humanize(base);
+  if (numbered) return `${numbered[1]} · ${humanize(numbered[2])}${suffix}`;
+  return humanize(base) + suffix;
 }
 
 export interface NoteName {
@@ -121,8 +131,28 @@ export interface NoteName {
 }
 
 export function noteName(filename: string): NoteName {
-  const m = /^(\d{4}-\d{2}-\d{2})_(.+)\.md$/.exec(filename);
-  return m ? { date: m[1], title: humanize(m[2]) } : { date: null, title: fileLabel(filename) };
+  const m = /^(\d{4}-\d{2}-\d{2})_(.+)\.([a-z0-9]+)$/.exec(filename);
+  return m
+    ? { date: m[1], title: humanize(m[2]) + typeSuffix(m[3]) }
+    : { date: null, title: fileLabel(filename) };
+}
+
+// -- how a file is shown -------------------------------------------------------
+
+/**
+ * document: parsed and rendered (Markdown, manifest). text: shown verbatim. pdf / image: shown
+ * inline from the asset URL. download: never rendered (HTML, audio, video...), only offered as
+ * a download, so stored markup can't run on the viewer's origin.
+ */
+export type FileKind = "document" | "text" | "pdf" | "image" | "download";
+
+export function fileKind(path: string): FileKind {
+  const ext = /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase() ?? "";
+  if (ext === "md" || ext === "json") return "document";
+  if (ext === "txt" || ext === "csv") return "text";
+  if (ext === "pdf") return "pdf";
+  if (["png", "jpg", "jpeg", "gif", "webp", "svg"].includes(ext)) return "image";
+  return "download";
 }
 
 /** Files shown in the sidebar for a folder: diagrams render inline, so they're hidden. */
@@ -191,4 +221,22 @@ export function relativeTime(iso: string | null | undefined, now = Date.now()): 
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   return `${Math.floor(s / 86400)}d ago`;
+}
+
+/**
+ * Where a cloud bucket object sits in the tree: keys are `<user>/<space>/<folder or _>/<path>`
+ * (storage/cloud.py). Null for anything that isn't this user's or doesn't parse.
+ */
+export function objectCoords(
+  key: string,
+  userId: string,
+): { space: Space; folder: string; path: string } | null {
+  const parts = key.split("/");
+  if (parts.length < 4 || parts[0] !== userId) return null;
+  const space = SPACES.find((sp) => sp === parts[1]);
+  if (!space) return null;
+  const folder = parts[2] === FLAT_FOLDER_TOKEN ? "" : parts[2];
+  const path = parts.slice(3).join("/");
+  if (!path || parts.slice(3).some((seg) => !seg || seg === "." || seg === "..")) return null;
+  return { space, folder, path };
 }

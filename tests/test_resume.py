@@ -102,5 +102,5 @@ def test_note_filenames_accepted(storage: LocalStorageBackend, filename: str) ->
     ],
 )
 def test_note_filenames_rejected(storage: LocalStorageBackend, filename: str) -> None:
-    with pytest.raises(InvalidPathError, match="YYYY-MM-DD_lowercase-slug.md"):
+    with pytest.raises(InvalidPathError, match="YYYY-MM-DD_lowercase-slug"):
         vault.save_document(storage, "notes", "", filename, "# Note\n")

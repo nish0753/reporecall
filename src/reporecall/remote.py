@@ -107,7 +107,7 @@ def create_remote_app(
     provider = RepoRecallOAuthProvider(
         gateway, public_url=public_url, signer=LoginRequestSigner(login_secret)
     )
-    mode = cloud_mode(user_storage(gateway), fetch or make_fetcher())
+    mode = cloud_mode(user_storage(gateway), fetch or make_fetcher(), viewer_url=public_url)
     server = build_mode_server(
         mode,
         auth_server_provider=provider,

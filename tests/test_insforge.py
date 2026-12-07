@@ -130,7 +130,9 @@ def test_storage_requests() -> None:
         if path.endswith("/objects") and request.method == "GET":
             assert request.url.params["prefix"] == f"{prefix}/"
             keys = [f"{prefix}/diagrams/hld.png", f"{prefix}/notes.txt"]
-            return httpx.Response(200, json={"data": [{"key": k} for k in keys]})
+            return httpx.Response(
+                200, json={"data": [{"key": k, "size": 100 + i} for i, k in enumerate(keys)]}
+            )
         if request.method == "GET":
             if path.endswith("missing.png"):
                 return httpx.Response(404, json={"error": "STORAGE_NOT_FOUND"})
@@ -139,6 +141,7 @@ def test_storage_requests() -> None:
 
     gw = _gateway(httpx.MockTransport(handle))
     assert gw.list_objects(prefix) == ["diagrams/hld.png", "notes.txt"]
+    assert gw.usage(prefix) == 201
     gw.upload(f"{USER}/notes/_/a b.png", b"png", "image/png")
     upload = seen[-1]
     assert upload.method == "PUT"
@@ -148,6 +151,11 @@ def test_storage_requests() -> None:
     assert b'name="file"' in upload.content and b"png" in upload.content
     assert gw.download(f"{USER}/x/y/ok.png") == b"png"
     assert gw.download(f"{USER}/x/y/missing.png") is None
+    # object_url stops at the 302 and never fetches the CDN.
+    cdn_hits = sum(r.url.host == "cdn.example" for r in seen)
+    assert gw.object_url(f"{USER}/x/y/ok.png") == "https://cdn.example/x?sig=1"
+    assert gw.object_url(f"{USER}/x/y/missing.png") is None
+    assert sum(r.url.host == "cdn.example" for r in seen) == cdn_hits
 
 
 def test_errors_never_leak_the_api_key() -> None:

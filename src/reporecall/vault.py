@@ -37,8 +37,16 @@ from reporecall.storage.paths import (
 from reporecall.storage.revision import CROSS_QUESTIONS_FILE, RevisionNote
 
 MAX_SLICE_LINES = 400
-NOTE_FILENAME_RE = re.compile(r"^(?P<date>\d{4}-\d{2}-\d{2})_[a-z0-9][a-z0-9-]*\.md$")
-TEXT_SUFFIXES = (".md", ".json", ".txt")
+# What save_document writes. `.html` is for self-contained pages the AI built (an artifact
+# dump): stored and downloadable, never rendered by the viewer.
+WRITABLE_TEXT_SUFFIXES = (".md", ".txt", ".json", ".csv", ".html")
+MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
+NOTE_FILENAME_RE = re.compile(
+    r"^(?P<date>\d{4}-\d{2}-\d{2})_[a-z0-9][a-z0-9-]*(?P<ext>\.[a-z0-9]+)$"
+)
+# What read_vault returns as text. `.html` is left out on purpose: a stray read_vault call
+# shouldn't pull a whole page of markup into the model's context.
+TEXT_SUFFIXES = (".md", ".json", ".txt", ".csv")
 
 
 @dataclass(frozen=True)
@@ -180,19 +188,24 @@ def ingest_repo_ephemeral(
     return result.render(storage.list_files("projects", result.folder))
 
 
-def validate_note_filename(filename: str) -> str:
-    """Notes are `YYYY-MM-DD_<slug>.md` so they sort by date in the viewer."""
+def validate_note_filename(filename: str, suffixes: tuple[str, ...] = (".md",)) -> str:
+    """Notes are `YYYY-MM-DD_<slug>.<ext>` so they sort by date in the viewer.
+
+    `suffixes` is what the caller may write: text suffixes for save_document, attachment
+    suffixes for attach_file_from_url.
+    """
     m = NOTE_FILENAME_RE.match(filename)
-    valid_date = False
-    if m:
+    valid = False
+    if m and m.group("ext") in suffixes:
         try:
             date.fromisoformat(m.group("date"))
-            valid_date = True
+            valid = True
         except ValueError:
-            valid_date = False
-    if not valid_date:
+            valid = False
+    if not valid:
+        exts = "|".join(x.lstrip(".") for x in suffixes)
         raise InvalidPathError(
-            f"Note filenames must look like 'YYYY-MM-DD_lowercase-slug.md' (today: "
+            f"Note filenames must look like 'YYYY-MM-DD_lowercase-slug.<{exts}>' (today: "
             f"'{date.today().isoformat()}_<slug>.md'), got {filename!r}."
         )
     return filename
@@ -204,17 +217,29 @@ def save_document(
     validate_space(space)
     folder = validate_folder(space, folder)
     filename = validate_rel_path(filename)
-    if not filename.endswith(".md"):
-        raise InvalidPathError(f"save_document only writes Markdown (.md) files, got {filename!r}.")
+    if not filename.endswith(WRITABLE_TEXT_SUFFIXES):
+        raise InvalidPathError(
+            f"save_document writes text files ({', '.join(WRITABLE_TEXT_SUFFIXES)}), got "
+            f"{filename!r}. Binary files go in with attach_file_from_url."
+        )
     if filename == CROSS_QUESTIONS_FILE:
         raise InvalidPathError(
             f"{CROSS_QUESTIONS_FILE} is append-only: use save_revision_note instead."
         )
+    if space == "projects" and filename == MANIFEST_FILENAME:
+        raise InvalidPathError(f"{MANIFEST_FILENAME} is written by ingest_repo only.")
     if space == "notes":
-        validate_note_filename(filename)
+        validate_note_filename(filename, WRITABLE_TEXT_SUFFIXES)
+    size = len(content.encode("utf-8"))
+    if size > MAX_DOCUMENT_BYTES:
+        raise InvalidPathError(
+            f"{filename} is {size:,} bytes; save_document takes at most "
+            f"{MAX_DOCUMENT_BYTES:,} bytes ({MAX_DOCUMENT_BYTES // (1024 * 1024)} MiB). "
+            "Split it into several files."
+        )
     storage.write_file(space, folder, filename, content)
     where = f"{space}/{folder}/{filename}" if folder else f"{space}/{filename}"
-    return f"Saved {where} ({len(content.encode('utf-8'))} bytes)."
+    return f"Saved {where} ({size} bytes)."
 
 
 def _validate_source_path(file_path: str) -> str:
@@ -361,7 +386,10 @@ def read_vault(
         rel = validate_rel_path(filename)
         if not rel.endswith(TEXT_SUFFIXES):
             size = len(storage.read_binary(space, folder, rel))
-            return f"{rel} is a binary file ({size} bytes); it can't be shown as text."
+            return (
+                f"{rel} ({size} bytes) isn't returned as text. Use get_download_url to give "
+                "the user a link to it."
+            )
         return storage.read_file(space, folder, rel)
 
     if folder or space in FLAT_SPACES:

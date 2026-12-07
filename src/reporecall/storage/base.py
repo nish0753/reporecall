@@ -59,6 +59,14 @@ class StorageBackend(ABC):
     def save_binary(self, space: str, folder: str, path: str, data: bytes) -> None:
         """Create or overwrite a binary file (PNG diagrams, PDF resumes)."""
 
+    def download_url(self, space: str, folder: str, path: str) -> str | None:
+        """A direct link to a stored file, or None if this backend has none for it."""
+        return None
+
+    def asset_bytes_used(self) -> int | None:
+        """Bytes of binary files in this vault, for quotas; None where nobody meters it."""
+        return None
+
     def append_revision_note(self, space: str, folder: str, note: RevisionNote) -> None:
         """Append one cross-question entry to the folder's 04_cross_questions.md.
 

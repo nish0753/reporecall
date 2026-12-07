@@ -85,7 +85,7 @@
     - `folders`: one row per `(user_id, space, name)`. The flat `notes` space
       uses a single folder row with `name = ''`. A project's manifest is stored
       in `manifest_json`, and `repo_url` / `last_commit_sha` are copied from it.
-    - `documents`: Markdown files, one row per `(folder_id, filename)`. The
+    - `documents`: text files (`.md .txt .json .csv .html`), one row per `(folder_id, filename)`. The
       filename is the relative path and may contain subfolders
       (`02_workflows/login.md`).
     - `revision_notes`: one row per cross-question exchange. The backend renders
@@ -93,7 +93,13 @@
       `## [<UTC ISO>] <step_ref>` format, so `read_vault` and the parsers see the
       same document as locally. An append inserts one row, which makes it atomic.
     - `vault-assets`: binary files at `{user_id}/{space}/{folder or _}/{path}`
-      (`diagrams/hld.png`). The UI reads them through signed URLs.
+      (`diagrams/hld.png`, `attachments/paper.pdf`). The UI lists them with the
+      storage API (RLS scopes the listing to the user) and reads them through signed
+      URLs; `get_download_url` hands out the same signed URLs (1 hour).
+- **Attachments (Phase 6)**: `attach_file_from_url` stores binaries at
+  `<space>/<folder>/attachments/<name>`; in flat `notes` they sit at the top level,
+  dated like notes. Allowed types are a fixed list (documents, images, audio/video,
+  text, html). 25 MiB per file; the hosted server caps each user's bucket at 250 MiB.
 - **Manifest**: `projects/<repo>/manifest.json`, read and written through
   `get_manifest` / `save_manifest`. It holds the repo URL, branch,
   `last_commit_sha`, entry points, and per-file symbols, imports and calls.
@@ -185,6 +191,20 @@
   `Cache-Control: no-store`. Passwords pass through the server to InsForge and
   are never stored or logged. httpx request logs are off on the server because
   their URLs carry user ids.
+
+- Phase 6 attachments:
+  - `harness/fetch_url.py` is the only fetch of a caller-chosen URL. HTTPS on 443
+    only, every resolved address must be public (IPv4 embedded in IPv6 included), the
+    connection is pinned to the checked IP (Host header + SNI keep TLS verification),
+    redirects are re-checked per hop (max 3), env proxies are ignored, and the byte cap
+    and a 60 s deadline are enforced while streaming.
+  - The stored name comes from the tool's `filename` argument, never the URL or headers.
+  - The viewer renders inline only png/jpg/jpeg/gif/webp/svg/pdf. Everything else,
+    HTML included, is served as `application/octet-stream` + `attachment` with a
+    sandboxing CSP, and the UI only offers a Download button (cloud text documents are
+    saved as a Blob). Stored markup never runs on the viewer's origin.
+  - `read_vault` doesn't return `.html` as text, to keep pages out of the model's context.
+  - `save_document` refuses `projects/<repo>/manifest.json`; only `ingest_repo` writes it.
 
 ## Invariants
 

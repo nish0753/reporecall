@@ -38,6 +38,11 @@ class LocalStorageBackend(StorageBackend):
             raise InvalidPathError(f"Path {path!r} escapes the vault.")
         return target
 
+    def download_url(self, space: str, folder: str, path: str) -> str | None:
+        """A file:// URI: the vault is on this machine, so the file itself is the link."""
+        target = self._file_path(space, folder, path)
+        return target.as_uri() if target.is_file() else None
+
     # -- listing ---------------------------------------------------------
 
     def list_folders(self, space: str) -> list[str]:

@@ -104,7 +104,7 @@ def test_full_chain(storage: LocalStorageBackend, clones_root: Path, repo_ref: R
 
 
 def test_save_document_guards(storage: LocalStorageBackend) -> None:
-    with pytest.raises(InvalidPathError, match="Markdown"):
+    with pytest.raises(InvalidPathError, match="ingest_repo only"):
         vault.save_document(storage, "projects", "x", "manifest.json", "{}")
     with pytest.raises(InvalidPathError, match="append-only"):
         vault.save_document(storage, "projects", "x", "04_cross_questions.md", "x")

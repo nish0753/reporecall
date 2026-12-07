@@ -54,6 +54,11 @@ LLM API.
   -s 2`). The Kroki fallback runs only when `REPORECALL_ALLOW_KROKI_FALLBACK` is
   truthy. `harness/resume.py`: pypdf extraction.
 - `knowledge.py`: Phase 2 tool logic (`render_diagram_png`, `ingest_resume`).
+- `attachments.py` + `harness/fetch_url.py`: Phase 6 (`attach_file_from_url`,
+  `get_download_url`). `fetch_url` is the SSRF-guarded fetcher (public HTTPS only, pinned
+  IP, re-checked redirects, streamed byte cap); never reuse `github_raw`'s
+  `follow_redirects=True` for arbitrary URLs. The viewer never renders HTML: non-inline
+  files are download-only (`application/octet-stream` + `attachment`).
 - `vault.py`: Phase 1 tool logic as plain functions over a `StorageBackend`. Tests
   call these directly.
 - `mcp_server.py`: thin adapter. `build_server(storage, clones_root)` registers

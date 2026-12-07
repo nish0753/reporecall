@@ -28,6 +28,8 @@ def test_tools_registered(storage: LocalStorageBackend, clones_root: Path) -> No
         "read_vault",
         "render_diagram_png",
         "ingest_resume",
+        "attach_file_from_url",
+        "get_download_url",
     }
 
 

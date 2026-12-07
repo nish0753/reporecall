@@ -1,9 +1,10 @@
-import { ChevronDown, Download, ExternalLink, Eye, Sparkles } from "lucide-react";
+import { ChevronDown, Download, ExternalLink, Eye, FileDown, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { CrossQuestion, QASection, Space, Workflow } from "../api";
 import { useNow } from "../hooks/useNow";
 import { useAssetUrl } from "../hooks/useAssetUrl";
-import { entryKey, isJustAdded, trackNewEntries } from "../lib/vault";
+import { useData } from "../data/source";
+import { entryKey, fileLabel, isJustAdded, trackNewEntries } from "../lib/vault";
 import { CodePill } from "./CodePill";
 import { Markdown } from "./Markdown";
 
@@ -163,29 +164,97 @@ export function CrossQuestionsView({ entries, docKey }: { entries: CrossQuestion
   );
 }
 
-// -- resume.pdf ------------------------------------------------------------
+// -- PDFs, images and download-only files --------------------------------------
+
+function FileTitle({ path }: { path: string }) {
+  return <h1 className="text-2xl font-semibold tracking-tight">{fileLabel(path)}</h1>;
+}
+
+function DownloadButton({ space, folder, path }: { space: Space; folder: string; path: string }) {
+  const data = useData();
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <span className="inline-flex items-center gap-2">
+      <button
+        type="button"
+        data-testid="file-download"
+        className={buttonClass}
+        onClick={() => {
+          setError(null);
+          data.download(space, folder, path).catch((e: unknown) => setError(String((e as Error).message ?? e)));
+        }}
+      >
+        <Download className="h-4 w-4" /> Download
+      </button>
+      {error && <span className="text-sm text-danger">{error}</span>}
+    </span>
+  );
+}
 
 export function PdfView({ space, folder, path }: { space: Space; folder: string; path: string }) {
   const url = useAssetUrl(space, folder, path) ?? undefined;
-  const downloadUrl = useAssetUrl(space, folder, path, true) ?? undefined;
   return (
     <div className="flex h-full flex-col">
-      <div className="mb-3 flex items-center justify-between">
-        <h1 className="text-2xl font-semibold tracking-tight">Resume PDF</h1>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <FileTitle path={path} />
         <div className="flex gap-2">
           <a href={url} target="_blank" rel="noreferrer" className={buttonClass}>
             <ExternalLink className="h-4 w-4" /> Open in new tab
           </a>
-          <a href={downloadUrl} className={buttonClass}>
-            <Download className="h-4 w-4" /> Download
-          </a>
+          <DownloadButton space={space} folder={folder} path={path} />
         </div>
       </div>
       <iframe
-        title="Resume PDF"
+        title={fileLabel(path)}
         src={url}
         className="min-h-[70vh] w-full flex-1 rounded-lg border border-line bg-surface"
       />
+    </div>
+  );
+}
+
+export function ImageView({ space, folder, path }: { space: Space; folder: string; path: string }) {
+  const url = useAssetUrl(space, folder, path);
+  return (
+    <div>
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <FileTitle path={path} />
+        <DownloadButton space={space} folder={folder} path={path} />
+      </div>
+      {url && (
+        <img
+          src={url}
+          alt={fileLabel(path)}
+          className="max-h-[75vh] max-w-full rounded-xl border border-line bg-white p-2 shadow-sm"
+        />
+      )}
+    </div>
+  );
+}
+
+/** HTML, audio, video and anything else the viewer won't render: offered as a download only. */
+export function DownloadView({ space, folder, path }: { space: Space; folder: string; path: string }) {
+  const name = path.split("/").pop() ?? path;
+  const isHtml = /\.html?$/i.test(name);
+  return (
+    <div data-testid="download-view">
+      <FileTitle path={path} />
+      <div className="mt-6 flex items-start gap-4 rounded-xl border border-line bg-surface p-5 shadow-sm">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-subtle text-accent">
+          <FileDown className="h-5 w-5" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-mono text-sm text-ink">{name}</p>
+          <p className="mt-1 text-sm text-muted">
+            {isHtml
+              ? "Web pages aren't opened inside RepoRecall, so their scripts can't touch your vault. Download it and open it from your computer."
+              : "This file type isn't previewed here. Download it to open it."}
+          </p>
+          <div className="mt-4">
+            <DownloadButton space={space} folder={folder} path={path} />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

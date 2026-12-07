@@ -3,8 +3,10 @@ import type { CrossQuestion } from "../api";
 import {
   assetUrl,
   entryKey,
+  fileKind,
   fileLabel,
   fromHash,
+  objectCoords,
   githubUrl,
   isJustAdded,
   noteName,
@@ -78,6 +80,12 @@ describe("labels", () => {
     expect(fileLabel("resume.pdf")).toBe("Resume PDF");
     expect(fileLabel("02_workflows/user-login.md")).toBe("User login");
     expect(fileLabel("01_consistent-hashing.md")).toBe("01 · Consistent hashing");
+    expect(fileLabel("attachments/system-design-paper.pdf")).toBe("System design paper · PDF");
+    expect(fileLabel("diagrams/hld.png")).toBe("Hld · PNG");
+    expect(fileLabel("demo.html")).toBe("Demo · HTML");
+    expect(fileLabel("2026-12-08_landing-page.html")).toBe("Landing page · HTML");
+    expect(fileLabel("2026-12-07_cap-theorem.md")).toBe("Cap theorem");
+    expect(noteName("2026-12-08_live-demo.html")).toEqual({ date: "2026-12-08", title: "Live demo · HTML" });
     expect(noteName("2026-12-07_cap-theorem.md")).toEqual({
       date: "2026-12-07",
       title: "Cap theorem",
@@ -122,5 +130,41 @@ describe("protectDunders", () => {
     expect(protectDunders("```py\ndef __init__(self):\n```")).toBe("```py\ndef __init__(self):\n```");
     expect(protectDunders("**bold** stays")).toBe("**bold** stays");
     expect(protectDunders("snake__case__name")).toBe("snake__case__name");
+  });
+});
+
+describe("fileKind", () => {
+  it("never renders HTML or media, only offers a download", () => {
+    expect(fileKind("00_cheatsheet.md")).toBe("document");
+    expect(fileKind("manifest.json")).toBe("document");
+    expect(fileKind("data.csv")).toBe("text");
+    expect(fileKind("attachments/paper.PDF")).toBe("pdf");
+    expect(fileKind("attachments/logo.svg")).toBe("image");
+    for (const f of ["page.html", "page.htm", "talk.mp3", "clip.mp4", "noext"]) {
+      expect(fileKind(f)).toBe("download");
+    }
+  });
+});
+
+describe("objectCoords", () => {
+  const me = "11111111-1111-4111-8111-111111111111";
+  it("maps bucket keys to tree coordinates", () => {
+    expect(objectCoords(`${me}/projects/demo/attachments/paper.pdf`, me)).toEqual({
+      space: "projects",
+      folder: "demo",
+      path: "attachments/paper.pdf",
+    });
+    expect(objectCoords(`${me}/notes/_/2026-12-08_talk.mp3`, me)).toEqual({
+      space: "notes",
+      folder: "",
+      path: "2026-12-08_talk.mp3",
+    });
+  });
+  it("drops other users' and malformed keys", () => {
+    expect(objectCoords(`someone-else/projects/demo/a.pdf`, me)).toBeNull();
+    expect(objectCoords(`${me}/secrets/demo/a.pdf`, me)).toBeNull();
+    expect(objectCoords(`${me}/projects/demo`, me)).toBeNull();
+    expect(objectCoords(`${me}/projects/demo/../x.pdf`, me)).toBeNull();
+    expect(objectCoords(`${me}/projects/demo//x.pdf`, me)).toBeNull();
   });
 });

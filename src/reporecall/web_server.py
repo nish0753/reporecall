@@ -39,14 +39,20 @@ from reporecall.web.watcher import VaultEventHub
 log = logging.getLogger(__name__)
 
 FLAT_FOLDER_TOKEN = "_"  # stands in for the empty folder of flat spaces in asset URLs
+# The only types served inline. Every other vault file (HTML included) is download-only:
+# `application/octet-stream` + `attachment`, so user- or AI-supplied markup never renders on
+# the viewer's origin, where it could read the vault API.
 ASSET_TYPES = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
     ".svg": "image/svg+xml",
     ".pdf": "application/pdf",
 }
-TEXT_SUFFIXES = (".md", ".json", ".txt")
+# Rendered by the viewer as documents. `.html` is not: it would run same-origin script.
+TEXT_SUFFIXES = (".md", ".json", ".txt", ".csv")
 SSE_KEEPALIVE_S = 15.0
 LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]", "testserver"]
 
@@ -82,7 +88,9 @@ def read_document(
     folder = validate_folder(space, folder)
     path = validate_rel_path(path)
     if not path.endswith(TEXT_SUFFIXES):
-        raise InvalidPathError(f"{path} is not a text document; use the assets endpoint.")
+        raise InvalidPathError(
+            f"{path} is not a text document; download it from the assets endpoint."
+        )
     content = storage.read_file(space, folder, path)
     doc: dict[str, Any] = {"space": space, "folder": folder, "path": path, "content": content}
     doc.update(parse_document(path, content) if parse else {"kind": doc_kind(path)})
@@ -152,18 +160,23 @@ def create_app(
         folder = validate_folder(space, folder)
         path = validate_rel_path(path)
         suffix = Path(path).suffix.lower()
-        if suffix not in ASSET_TYPES:
-            raise InvalidPathError(f"{path} is not a viewable asset.")
         data = storage.read_binary(space, folder, path)
-        disposition = "attachment" if download else "inline"
+        inline = suffix in ASSET_TYPES and not download
+        # Never text/html: anything outside ASSET_TYPES is opaque bytes.
+        media_type = ASSET_TYPES.get(suffix, "application/octet-stream")
         headers = {
-            "Content-Disposition": f'{disposition}; filename="{Path(path).name}"',
+            "Content-Disposition": f"{'inline' if inline else 'attachment'}; "
+            f'filename="{Path(path).name}"',
             "Cache-Control": "no-cache",
             "X-Content-Type-Options": "nosniff",
+            # Belt and braces: even if a browser rendered this, it gets no script or origin.
+            "Content-Security-Policy": "default-src 'none'; img-src 'self'; "
+            "style-src 'unsafe-inline'; sandbox",
         }
-        if suffix == ".svg":
-            headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'"
-        return Response(data, media_type=ASSET_TYPES[suffix], headers=headers)
+        if suffix == ".pdf":
+            # Chrome's PDF viewer needs plugins/scripts inside the sandbox; keep PDFs as before.
+            del headers["Content-Security-Policy"]
+        return Response(data, media_type=media_type, headers=headers)
 
     @app.get("/api/vault/code")
     def code(repo: str, path: str, start: int, end: int) -> dict[str, Any]:

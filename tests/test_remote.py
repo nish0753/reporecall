@@ -539,3 +539,19 @@ def test_serves_the_viewer_with_public_config_only(tmp_path: Path) -> None:
         assert client.get("/healthz").json() == {"ok": True}
         assert client.get("/health").json() == {"ok": True}
         assert client.post("/mcp", json={}).status_code == 401  # still protected
+
+
+def test_cloud_attach_refuses_private_urls(server_url: str, gateway: FakeGateway) -> None:
+    """The hosted server uses the real SSRF-guarded fetcher: metadata IPs never connect."""
+    for url in ("https://169.254.169.254/computeMetadata/v1/", "http://example.com/a.pdf"):
+        is_error, text = call(
+            server_url,
+            ALICE_TOKEN,
+            "attach_file_from_url",
+            space="projects",
+            folder="demo",
+            filename="x.pdf",
+            url=url,
+        )
+        assert is_error and "Refused" in text
+    assert gateway.objects == {}

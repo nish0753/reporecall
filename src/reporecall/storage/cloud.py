@@ -217,6 +217,14 @@ class CloudStorageBackend(StorageBackend):
         content_type = mimetypes.guess_type(rel)[0] or "application/octet-stream"
         self.gateway.upload(f"{self._object_prefix(space, folder)}/{rel}", data, content_type)
 
+    def download_url(self, space: str, folder: str, path: str) -> str | None:
+        """Signed CDN URL for a bucket file; None for text documents (they're table rows)."""
+        space, folder, rel = self._coords(space, folder, path)
+        return self.gateway.object_url(f"{self._object_prefix(space, folder)}/{rel}")
+
+    def asset_bytes_used(self) -> int | None:
+        return self.gateway.usage(self.user_id)
+
     # -- manifest --------------------------------------------------------
 
     def get_manifest(self, repo: str) -> dict[str, Any] | None:

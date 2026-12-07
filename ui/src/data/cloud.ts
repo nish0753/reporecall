@@ -15,6 +15,8 @@ import {
   type VaultEvent,
 } from "../api";
 import { parseDocument, renderCrossQuestions, type RevisionRow } from "../lib/parsing";
+import { baseName, saveText } from "../lib/download";
+import { objectCoords } from "../lib/vault";
 import type { DataSource, LiveStatus } from "./source";
 
 const BUCKET = "vault-assets";
@@ -76,8 +78,23 @@ export function createCloudSource(client: InsForgeClient, userId: string): DataS
     return data as unknown as FolderRow;
   }
 
+  /** This user's bucket keys (attachments, diagrams). Storage RLS scopes the listing too. */
+  async function listObjects(): Promise<string[]> {
+    const keys: string[] = [];
+    const bucket = client.storage.from(BUCKET);
+    for (let offset = 0; ; offset += PAGE) {
+      const { data, error } = await bucket.list({ prefix: `${userId}/`, limit: PAGE, offset });
+      if (error || !data) return keys; // the tree still works without bucket files
+      // The SDK types this as { objects }; the REST API itself answers { data }.
+      const loose = data as unknown as { objects?: { key: string }[]; data?: { key: string }[] };
+      const batch = loose.objects ?? loose.data ?? [];
+      keys.push(...batch.map((o) => o.key));
+      if (batch.length < PAGE) return keys;
+    }
+  }
+
   async function fetchTree(): Promise<Tree> {
-    const [folderRows, docRows, noteRows] = await Promise.all([
+    const [folderRows, docRows, noteRows, objectKeys] = await Promise.all([
       selectAll<FolderRow>((a, b) =>
         db.from("folders").select(FOLDER_COLUMNS).order("id").range(a, b),
       ),
@@ -87,6 +104,7 @@ export function createCloudSource(client: InsForgeClient, userId: string): DataS
       selectAll<{ folder_id: string }>((a, b) =>
         db.from("revision_notes").select("folder_id").order("id").range(a, b),
       ),
+      listObjects(),
     ]);
 
     const files = new Map<string, Set<string>>();
@@ -96,6 +114,11 @@ export function createCloudSource(client: InsForgeClient, userId: string): DataS
       files.set(f.id, new Set(f.manifest_version !== null && f.space === "projects" ? [MANIFEST] : []));
     }
     for (const d of docRows) files.get(d.folder_id)?.add(d.filename);
+    const folderId = new Map(folderRows.map((f) => [`${f.space}/${f.name}`, f.id]));
+    for (const key of objectKeys) {
+      const at = objectCoords(key, userId);
+      if (at) files.get(folderId.get(`${at.space}/${at.folder}`) ?? "")?.add(at.path);
+    }
     for (const n of noteRows) {
       const space = spaceOf.get(n.folder_id);
       if (space && space !== "notes") files.get(n.folder_id)?.add(CROSS_QUESTIONS);
@@ -171,6 +194,19 @@ export function createCloudSource(client: InsForgeClient, userId: string): DataS
     },
 
     localLaunch: () => Promise.resolve(null),
+
+    async download(space, folder, path) {
+      try {
+        // Text documents (HTML included) are table rows: save them as an opaque Blob.
+        saveText(await readContent(space, folder, path), baseName(path));
+        return;
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 404)) throw e;
+      }
+      // Bucket files: the signed URL lives on the CDN's origin, not the viewer's.
+      const url = await this.assetUrl(space, folder, path);
+      window.open(url, "_blank", "noopener,noreferrer");
+    },
 
     async assetUrl(space, folder, path) {
       const key = `${userId}/${space}/${folder || "_"}/${path}`;

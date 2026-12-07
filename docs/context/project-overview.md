@@ -55,6 +55,9 @@ user can revise in 5–10 minutes before an interview without needing an LLM.
 - Phase 1: `ingest_repo`, `save_document`, `get_code_slice`,
   `save_revision_note`, `read_vault`
 - Phase 2: `render_diagram_png`, `ingest_resume`
+- Phase 6: `attach_file_from_url` (server-side, SSRF-guarded fetch into
+  `<folder>/attachments/`), `get_download_url`; `save_document` also takes
+  `.txt .json .csv .html` (2 MiB cap)
 
 ### Web UI (Phase 3)
 

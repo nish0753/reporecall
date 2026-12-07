@@ -12,7 +12,7 @@ from typing import Any, ParamSpec, TypeVar
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from reporecall import knowledge, vault
+from reporecall import attachments, knowledge, vault
 from reporecall.config import clones_dir
 from reporecall.harness.cloner import HarnessError
 from reporecall.storage.base import StorageBackend
@@ -40,6 +40,11 @@ tools are deterministic. Write for someone revising in 5-10 minutes without an A
 - Notes: when asked to save a discussion, save_document(space="notes", folder="",
   filename="YYYY-MM-DD_<slug>.md") with '# <Title>', '## Summary', '## Details',
   '## Key Takeaways'.
+- Other files: save_document also takes .txt, .json, .csv and .html (e.g. a self-contained
+  page the user wants kept), up to 2 MiB. In notes they're named YYYY-MM-DD_<slug>.<ext> too.
+- Files the user wants kept (a PDF, image, recording, page): attach_file_from_url(space,
+  folder, filename, url) with a public https URL; never paste file bytes into a tool call.
+  get_download_url(space, folder, path) gives the user a link to any stored file.
 - Use read_vault to see what exists before writing; update rather than duplicate."""
 
 
@@ -70,6 +75,9 @@ class ServerMode:
     code_slice: Callable[[StorageBackend, str, str, int, int], str]
     allow_pdf_path: bool
     instructions: str
+    fetch_file: attachments.Fetcher = attachments.default_fetcher
+    attach_quota_bytes: int | None = None  # per-user bucket quota (hosted only)
+    viewer_url: str | None = None  # where get_download_url sends text documents (hosted)
 
 
 def local_mode(storage: StorageBackend, clones_root: Path) -> ServerMode:
@@ -84,7 +92,12 @@ def local_mode(storage: StorageBackend, clones_root: Path) -> ServerMode:
     )
 
 
-def cloud_mode(storage: Callable[[], StorageBackend], fetch: vault.SourceFetcher) -> ServerMode:
+def cloud_mode(
+    storage: Callable[[], StorageBackend],
+    fetch: vault.SourceFetcher,
+    *,
+    viewer_url: str | None = None,
+) -> ServerMode:
     return ServerMode(
         storage=storage,
         ingest=vault.ingest_repo_ephemeral,
@@ -93,6 +106,8 @@ def cloud_mode(storage: Callable[[], StorageBackend], fetch: vault.SourceFetcher
         ),
         allow_pdf_path=False,
         instructions=INSTRUCTIONS + CLOUD_NOTE,
+        attach_quota_bytes=attachments.CLOUD_QUOTA_BYTES,
+        viewer_url=viewer_url,
     )
 
 
@@ -121,12 +136,15 @@ def build_mode_server(mode: ServerMode, **server_kwargs: Any) -> MCPServer:
     @server.tool()
     @_as_tool_errors
     def save_document(space: str, folder: str, filename: str, content: str) -> str:
-        """Create or overwrite a Markdown file in the vault.
+        """Create or overwrite a text file in the vault (at most 2 MiB).
 
         space: 'projects' | 'resume' | 'handbooks' | 'notes'.
         folder: the repo, resume or topic name; must be '' for notes.
-        filename: relative .md path, e.g. '00_cheatsheet.md', '02_workflows/login.md',
-        'chapter-01-basics.md', or for notes '2026-01-31_consistent-hashing.md'.
+        filename: relative path ending in .md, .txt, .json, .csv or .html, e.g.
+        '00_cheatsheet.md', '02_workflows/login.md', 'chapter-01-basics.md', or for notes
+        '2026-01-31_consistent-hashing.md'. Revision content is Markdown; use .html only to
+        keep a self-contained page you built (the viewer offers it as a download, never
+        renders it, and read_vault won't return it as text).
         04_cross_questions.md is append-only: use save_revision_note for it.
         """
         return vault.save_document(mode.storage(), space, folder, filename, content)
@@ -161,7 +179,8 @@ def build_mode_server(mode: ServerMode, **server_kwargs: Any) -> MCPServer:
 
         No arguments: overview of all spaces. space only: its folders (or note files).
         space + folder: files in that folder. space + folder + filename: the file's text
-        (Markdown or manifest.json). For notes, use folder=''.
+        (.md, .txt, .json, .csv; other files, .html included, return only their size).
+        For notes, use folder=''.
         """
         return vault.read_vault(mode.storage(), space, folder, filename)
 
@@ -180,6 +199,43 @@ def build_mode_server(mode: ServerMode, **server_kwargs: Any) -> MCPServer:
         """
         return knowledge.render_diagram_png(
             mode.storage(), space, folder, name, mermaid_code, diagram_type
+        )
+
+    @server.tool()
+    @_as_tool_errors
+    def attach_file_from_url(space: str, folder: str, filename: str, url: str) -> str:
+        """Download a file from a public https:// URL and keep it in the vault.
+
+        The server fetches it, so the bytes never pass through you. Saved at
+        <space>/<folder>/attachments/<filename>; for notes (folder='') the filename must be
+        dated like a note, 'YYYY-MM-DD_<slug>.<ext>', and sits beside the notes.
+        filename: your choice of name (not taken from the URL), lowercase extension one of
+        pdf, png, jpg, jpeg, gif, webp, svg, mp3, m4a, wav, ogg, mp4, webm, mov, txt, md,
+        csv, json, html. At most 25 MiB. Private-network and non-HTTPS URLs are refused.
+        Only attach what the user asked to keep.
+        """
+        return attachments.attach_file_from_url(
+            mode.storage(),
+            space,
+            folder,
+            filename,
+            url,
+            fetch=mode.fetch_file,
+            quota_bytes=mode.attach_quota_bytes,
+        )
+
+    @server.tool()
+    @_as_tool_errors
+    def get_download_url(space: str, folder: str, path: str) -> str:
+        """A link the user can open to download a vault file (attachment, diagram, page).
+
+        path: the file's path in the folder, as read_vault lists it, e.g.
+        'attachments/paper.pdf' or 'diagrams/hld.png'. For notes, folder=''.
+        Hosted: bucket files get a signed link that expires (the reply says when); text
+        documents get a viewer link instead. Local: the file's location on this computer.
+        """
+        return attachments.get_download_url(
+            mode.storage(), space, folder, path, viewer_url=mode.viewer_url
         )
 
     @server.tool()

@@ -4,6 +4,7 @@ import { useData } from "../data/source";
 import { useDoc } from "../hooks/useDoc";
 import { DocContext } from "../lib/context";
 import {
+  fileKind,
   fileLabel,
   RESUME_PDF,
   relativeTime,
@@ -12,7 +13,15 @@ import {
   type Selection,
 } from "../lib/vault";
 import { Markdown } from "./Markdown";
-import { buttonClass, CrossQuestionsView, PdfView, QAView, WorkflowView } from "./views";
+import {
+  buttonClass,
+  CrossQuestionsView,
+  DownloadView,
+  ImageView,
+  PdfView,
+  QAView,
+  WorkflowView,
+} from "./views";
 
 interface DocPaneProps {
   selection: Selection;
@@ -30,13 +39,23 @@ export function DocPane({ selection, folderNode, tick, navigate }: DocPaneProps)
   return (
     <DocContext.Provider value={ctx}>
       <DocHeader selection={selection} meta={meta} folderNode={folderNode} navigate={navigate} />
-      {path.toLowerCase().endsWith(".pdf") ? (
-        <PdfView space={space} folder={folder} path={path} />
-      ) : (
-        <DocBody selection={selection} tick={tick} />
-      )}
+      <FileBody selection={selection} tick={tick} />
     </DocContext.Provider>
   );
+}
+
+function FileBody({ selection, tick }: { selection: Selection; tick: number }) {
+  const { space, folder, path } = selection;
+  switch (fileKind(path)) {
+    case "pdf":
+      return <PdfView space={space} folder={folder} path={path} />;
+    case "image":
+      return <ImageView space={space} folder={folder} path={path} />;
+    case "download":
+      return <DownloadView space={space} folder={folder} path={path} />;
+    default:
+      return <DocBody selection={selection} tick={tick} />;
+  }
 }
 
 function DocBody({ selection, tick }: { selection: Selection; tick: number }) {
@@ -65,6 +84,16 @@ function DocBody({ selection, tick }: { selection: Selection; tick: number }) {
       <div>
         <h1 className="mb-6 text-2xl font-semibold tracking-tight">{title}</h1>
         <QAView sections={doc.qa} />
+      </div>
+    );
+  }
+  if (fileKind(path) === "text") {
+    return (
+      <div>
+        <h1 className="mb-4 text-2xl font-semibold tracking-tight">{fileLabel(path)}</h1>
+        <pre className="overflow-auto rounded-xl border border-line bg-surface p-4 font-mono text-[13px] leading-relaxed">
+          {doc.content}
+        </pre>
       </div>
     );
   }

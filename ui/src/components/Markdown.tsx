@@ -24,6 +24,12 @@ export function Markdown({
   const source = protectDunders(content);
 
   const components: Components = {
+    // Wide tables scroll inside this frame on small screens instead of widening the page.
+    table: ({ children }) => (
+      <div className="table-frame">
+        <table>{children}</table>
+      </div>
+    ),
     img: ({ src, alt }) => {
       const rel = typeof src === "string" ? resolveRelative(ctx.path, src) : null;
       if (!rel) return <img src={typeof src === "string" ? src : undefined} alt={alt ?? ""} />;

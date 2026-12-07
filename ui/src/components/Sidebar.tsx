@@ -7,6 +7,7 @@ import {
   Search,
   UserRound,
   Workflow,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -24,17 +25,66 @@ interface SidebarProps {
   tree: Tree | null;
   selection: Selection | null;
   onSelect: (sel: Selection) => void;
+  /** docked: beside the content (desktop). rail: collapsed to icons. drawer: over the page. */
+  variant: "docked" | "rail" | "drawer";
+  onExpand?: () => void;
+  onClose?: () => void;
 }
 
-export function Sidebar({ tree, selection, onSelect }: SidebarProps) {
+export function Sidebar({ tree, selection, onSelect, variant, onExpand, onClose }: SidebarProps) {
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
 
+  if (variant === "rail") {
+    return (
+      <aside
+        data-testid="sidebar-rail"
+        className="flex w-16 shrink-0 flex-col items-center gap-1.5 border-r border-line bg-surface py-3"
+        aria-label="Vault (collapsed)"
+      >
+        <RailButton icon={Search} label="Search vault" onClick={onExpand} />
+        <div className="my-1.5 h-px w-8 bg-line" />
+        {tree?.spaces.map((node) => {
+          const meta = SPACE_META[node.space];
+          const count = node.flat ? node.files.length : node.folders.length;
+          return (
+            <RailButton
+              key={node.space}
+              icon={meta.icon}
+              label={`${meta.label} (${count})`}
+              active={selection?.space === node.space}
+              badge={count}
+              onClick={onExpand}
+            />
+          );
+        })}
+      </aside>
+    );
+  }
+
   return (
-    <aside className="flex w-72 shrink-0 flex-col border-r border-line bg-surface">
-      <div className="border-b border-line p-3">
-        <label className="flex items-center gap-2 rounded-md border border-line bg-base px-2.5 py-1.5 focus-within:border-accent">
-          <Search className="h-4 w-4 text-muted" />
+    <aside
+      data-testid={variant === "drawer" ? "sidebar-drawer" : "sidebar"}
+      className={`flex shrink-0 flex-col bg-surface ${
+        variant === "drawer" ? "h-full w-[85vw] max-w-80 shadow-xl" : "w-72 border-r border-line"
+      }`}
+    >
+      {variant === "drawer" && (
+        <div className="flex h-14 items-center justify-between border-b border-line px-4">
+          <span className="font-semibold tracking-tight">Your vault</span>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close sidebar"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-subtle hover:text-ink"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+      )}
+      <div className="p-3">
+        <label className="flex h-10 items-center gap-2 rounded-lg border border-line bg-base px-3 transition-colors focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15">
+          <Search className="h-4 w-4 shrink-0 text-muted" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -44,12 +94,45 @@ export function Sidebar({ tree, selection, onSelect }: SidebarProps) {
           />
         </label>
       </div>
-      <nav className="flex-1 overflow-y-auto p-2 text-sm" aria-label="Vault">
+      <nav className="flex-1 overflow-y-auto px-2 pb-4 text-sm" aria-label="Vault">
         {tree?.spaces.map((node) => (
           <SpaceGroup key={node.space} node={node} query={q} selection={selection} onSelect={onSelect} />
         ))}
       </nav>
     </aside>
+  );
+}
+
+function RailButton({
+  icon: Icon,
+  label,
+  active,
+  badge,
+  onClick,
+}: {
+  icon: LucideIcon;
+  label: string;
+  active?: boolean;
+  badge?: number;
+  onClick?: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      className={`relative inline-flex h-10 w-10 items-center justify-center rounded-xl transition-colors ${
+        active ? "bg-accent/12 text-accent" : "text-muted hover:bg-subtle hover:text-ink"
+      }`}
+    >
+      <Icon className="h-[18px] w-[18px]" />
+      {badge !== undefined && badge > 0 && (
+        <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-subtle px-1 text-center text-[11px] font-semibold leading-4 text-muted ring-2 ring-surface">
+          {badge}
+        </span>
+      )}
+    </button>
   );
 }
 
@@ -92,12 +175,12 @@ function SpaceGroup({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs font-semibold uppercase tracking-wider text-muted hover:bg-subtle"
+        className="mt-2 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-xs font-semibold uppercase tracking-wider text-muted transition-colors hover:bg-subtle hover:text-ink"
       >
         <ChevronRight className={`h-3.5 w-3.5 transition-transform ${open || query ? "rotate-90" : ""}`} />
         <Icon className="h-4 w-4" />
         <span className="flex-1 text-left">{meta.label}</span>
-        <span className="font-normal normal-case tracking-normal">{count}</span>
+        <span className="rounded-full bg-subtle px-2 py-0.5 text-xs font-medium normal-case tracking-normal">{count}</span>
       </button>
       {(open || query) && (
         <div className="ml-3 border-l border-line pl-2">
@@ -171,7 +254,7 @@ function FolderGroup({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className={`flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left hover:bg-subtle ${
+        className={`flex w-full items-center gap-1.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-subtle lg:py-1.5 ${
           isActiveFolder ? "font-medium text-ink" : "text-ink/90"
         }`}
       >
@@ -218,10 +301,11 @@ function FileRow({
       onClick={onClick}
       data-testid={testId}
       aria-current={active ? "page" : undefined}
-      className={`flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left ${
+      className={`relative flex w-full items-center gap-1.5 rounded-lg px-2.5 py-2 text-left transition-colors lg:py-1.5 ${
         active ? "bg-accent/10 font-medium text-accent" : "text-ink/80 hover:bg-subtle hover:text-ink"
       }`}
     >
+      {active && <span aria-hidden className="absolute -left-[9px] top-1.5 bottom-1.5 w-0.5 rounded-full bg-accent" />}
       {Icon && <Icon className="h-3.5 w-3.5 shrink-0" />}
       <span className="flex-1 truncate">{label}</span>
       {hint && <span className="shrink-0 font-mono text-xs text-muted">{hint}</span>}

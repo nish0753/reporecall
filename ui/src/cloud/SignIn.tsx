@@ -1,13 +1,23 @@
 import type { InsForgeClient } from "@insforge/sdk";
-import { BrainCircuit, Loader2 } from "lucide-react";
+import { ArrowLeft, BrainCircuit, Loader2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { ThemeToggle } from "../components/ThemeToggle";
 
 type Mode = "signin" | "signup" | "verify";
 
+interface SignInProps {
+  client: InsForgeClient;
+  /** isNew: the account was just created (the caller opens Connect AI next). */
+  onSignedIn: (isNew: boolean) => void;
+  initialMode?: "signin" | "signup";
+  /** Keep the URL in step when the user switches between sign-in and sign-up. */
+  onModeChange?: (mode: "signin" | "signup") => void;
+  onBack?: () => void;
+}
+
 /** Email + password sign-in / sign-up with InsForge auth; new accounts confirm a 6-digit code. */
-export function SignIn({ client, onSignedIn }: { client: InsForgeClient; onSignedIn: () => void }) {
-  const [mode, setMode] = useState<Mode>("signup");
+export function SignIn({ client, onSignedIn, initialMode = "signup", onModeChange, onBack }: SignInProps) {
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -23,16 +33,16 @@ export function SignIn({ client, onSignedIn }: { client: InsForgeClient; onSigne
       if (mode === "signin") {
         const { error: err } = await client.auth.signInWithPassword({ email: address, password });
         if (err) setError(err.message);
-        else onSignedIn();
+        else onSignedIn(false);
       } else if (mode === "signup") {
         const { data, error: err } = await client.auth.signUp({ email: address, password });
         if (err) setError(err.message);
         else if (data?.requireEmailVerification) setMode("verify");
-        else onSignedIn();
+        else onSignedIn(true);
       } else {
         const { error: err } = await client.auth.verifyEmail({ email: address, otp: code.trim() });
         if (err) setError(err.message);
-        else onSignedIn();
+        else onSignedIn(true);
       }
     } finally {
       setBusy(false);
@@ -46,6 +56,16 @@ export function SignIn({ client, onSignedIn }: { client: InsForgeClient; onSigne
 
   return (
     <div className="relative flex h-full flex-col items-center justify-center overflow-auto bg-base px-4 py-10">
+      {onBack && (
+        <button
+          type="button"
+          onClick={onBack}
+          data-testid="signin-back"
+          className="absolute left-4 top-4 inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-muted transition-colors hover:bg-subtle hover:text-ink"
+        >
+          <ArrowLeft className="h-4 w-4" /> Home
+        </button>
+      )}
       <ThemeToggle className="absolute right-4 top-4" />
       <div className="mb-6 flex flex-col items-center text-center">
         <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent/12 text-accent">
@@ -56,7 +76,7 @@ export function SignIn({ client, onSignedIn }: { client: InsForgeClient; onSigne
           Your AI explains your code. RepoRecall keeps it, ready to revise.
         </p>
       </div>
-      <form onSubmit={submit} className="w-full max-w-md rounded-2xl border border-line bg-surface p-8 shadow-sm">
+      <form onSubmit={submit} className="w-full max-w-md rounded-2xl border border-line bg-surface p-6 shadow-sm sm:p-8">
         <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
         {mode === "verify" ? (
           <>
@@ -81,8 +101,8 @@ export function SignIn({ client, onSignedIn }: { client: InsForgeClient; onSigne
           <>
             <p className="mt-1.5 text-[15px] text-muted">
               {mode === "signup"
-                ? "Create an account first, then connect your AI chatbot to it."
-                : "Your revision vault, written by your AI chatbot."}
+                ? "Your AI chatbot connects to this account. You'll get the connection steps right after."
+                : "Welcome back. Your vault and connected chatbots are waiting."}
             </p>
             <label className="mt-6 block text-sm font-medium">
               Email
@@ -121,7 +141,9 @@ export function SignIn({ client, onSignedIn }: { client: InsForgeClient; onSigne
         <button
           type="button"
           onClick={() => {
-            setMode(mode === "signin" ? "signup" : "signin");
+            const next = mode === "signin" ? "signup" : "signin";
+            setMode(next);
+            onModeChange?.(next);
             setError(null);
           }}
           className="mt-4 w-full text-center text-sm text-muted transition-colors hover:text-accent"

@@ -1,4 +1,4 @@
-import { FileText, GitBranch, Loader2 } from "lucide-react";
+import { ChevronRight, FileText, GitBranch, Loader2 } from "lucide-react";
 import type { FolderNode, ProjectMeta } from "../api";
 import { useData } from "../data/source";
 import { useDoc } from "../hooks/useDoc";
@@ -119,23 +119,29 @@ function DocHeader({
   const { space, folder, path } = selection;
   const hasPdf = space === "resume" && folderNode?.files.includes(RESUME_PDF) && path !== RESUME_PDF;
   return (
-    <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
-      <nav className="flex items-center gap-1.5 text-sm text-muted" aria-label="Breadcrumb">
+    <div className="mb-6 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line pb-3">
+      <nav className="flex min-w-0 flex-wrap items-center gap-1 text-sm text-muted" aria-label="Breadcrumb">
         <span className="capitalize">{space}</span>
         {folder && (
           <>
-            <span>/</span>
-            <span className="text-ink">{folder}</span>
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-60" />
+            <span className="max-w-[40vw] truncate text-ink/80 sm:max-w-none">{folder}</span>
           </>
         )}
-        <span>/</span>
-        <span className="text-ink">{fileLabel(path)}</span>
+        <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-60" />
+        <span className="min-w-0 truncate font-medium text-ink">{fileLabel(path)}</span>
       </nav>
-      <div className="flex items-center gap-3 text-xs text-muted">
+      <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
         {meta?.repo_url && (
           <a href={meta.repo_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-accent">
             <GitBranch className="h-3.5 w-3.5" />
-            {meta.branch} @ <span className="font-mono">{shortSha(meta.last_commit_sha)}</span>
+            {meta.branch && meta.last_commit_sha ? (
+              <>
+                {meta.branch} @ <span className="font-mono">{shortSha(meta.last_commit_sha)}</span>
+              </>
+            ) : (
+              "GitHub"
+            )}
           </a>
         )}
         {meta?.updated_at && <span>synced {relativeTime(meta.updated_at)}</span>}

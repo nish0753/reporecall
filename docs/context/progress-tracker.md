@@ -255,6 +255,34 @@ Verification:
 - Headless Chrome: local and cloud viewers list attachments, show images, show CSV
   verbatim, and save HTML/MP3 through Download without navigating or rendering.
 
+## UI: mobile, collapsible sidebar, polish (2026-12-08): done
+
+- Asked for by the user: mobile friendly, a way to minimise the sidebar, more polished.
+- `lib/layout.ts` (+ tests) and `hooks/useSidebar.ts`: docked sidebar on ≥1024px that
+  collapses to a 64px rail (top-bar toggle or ⌘/Ctrl+B, remembered in localStorage);
+  below that, a slide-in drawer that closes on selection, scrim, Esc or X.
+- Top bar shrinks to icon buttons on phones; dialogs become bottom sheets; tables scroll
+  in their own rounded frame (wrapped in `Markdown.tsx`), code blocks scroll, long words
+  wrap; roomier sidebar rows with an accent marker; chevron breadcrumbs.
+- Verified in headless Chrome at 390×844 and 1366×860, both themes, local and live cloud:
+  no horizontal overflow; drawer, rail, shortcut and persistence all behave.
+
+## Landing page (2026-12-08): done
+
+- Asked for by the user: a professional front page that explains what RepoRecall is and how
+  it works, and that asks visitors to sign up or sign in before connecting.
+- `cloud/Landing.tsx`: nav, hero with an HTML/CSS product illustration, four steps, eight
+  features, privacy points, supported chatbots (plain text), FAQ, final CTA, footer.
+  Content is factual (no invented numbers, testimonials or prices).
+- `lib/authRoute.ts` (+ tests): `#/signup` / `#/signin` show the auth card (with "Home"),
+  anything else the landing page; vault deep links go to sign-in and survive it.
+- Connect is gated: every connect CTA leads to sign-up, the server URL appears only after
+  sign-in, and a newly verified account opens Connect AI straight away. The empty vault
+  also offers "Connect your AI".
+- Verified live (local server on InsForge) in headless Chrome at 1366px and 390px, both
+  themes: no overflow; Get started → sign-up, Home → landing, Sign in → sign-in, browser
+  Back, and a deep link → sign-in → that document.
+
 ## In Progress
 
 - None.

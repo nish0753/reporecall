@@ -1,4 +1,4 @@
-import { Inbox } from "lucide-react";
+import { Inbox, PlugZap } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FolderNode, Tree, VaultEvent } from "./api";
 import { DocPane } from "./components/DocPane";
@@ -7,6 +7,7 @@ import { ReviseView, revisePlan } from "./components/ReviseView";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar, type AccountProps } from "./components/TopBar";
 import { useData } from "./data/source";
+import { useSidebar } from "./hooks/useSidebar";
 import { useVaultEvents } from "./hooks/useVaultEvents";
 import { fromHash, selectionKey, toHash, visibleFiles, type Selection } from "./lib/vault";
 
@@ -22,6 +23,8 @@ export default function App({ account }: { account?: AccountProps }) {
   // Per-file counters bumped by SSE events; documents refetch when theirs changes.
   const [ticks, setTicks] = useState<Record<string, number>>({});
   const treeTimer = useRef<number | undefined>(undefined);
+  const sidebar = useSidebar();
+  const { closeDrawer } = sidebar;
 
   const loadTree = useCallback(() => {
     data
@@ -60,10 +63,14 @@ export default function App({ account }: { account?: AccountProps }) {
     wasLive.current = status === "live";
   }, [status]); // only on status transitions
 
-  const navigate = useCallback((sel: Selection) => {
-    setRevise(false);
-    window.location.hash = toHash(sel);
-  }, []);
+  const navigate = useCallback(
+    (sel: Selection) => {
+      setRevise(false);
+      closeDrawer();
+      window.location.hash = toHash(sel);
+    },
+    [closeDrawer],
+  );
 
   // Default view: the first project's cheatsheet (or first file anywhere).
   useEffect(() => {
@@ -100,12 +107,44 @@ export default function App({ account }: { account?: AccountProps }) {
         mode={data.mode}
         account={account}
         onConnectAI={data.mode === "local" ? () => setConnectOpen(true) : undefined}
+        sidebar={{
+          isDesktop: sidebar.isDesktop,
+          collapsed: sidebar.collapsed,
+          drawerOpen: sidebar.drawerOpen,
+          onToggle: sidebar.toggle,
+        }}
       />
       {connectOpen && <LocalConnectModal onClose={() => setConnectOpen(false)} />}
       <div className="flex min-h-0 flex-1">
-        <Sidebar tree={tree} selection={selection} onSelect={navigate} />
+        {sidebar.isDesktop && (
+          <Sidebar
+            tree={tree}
+            selection={selection}
+            onSelect={navigate}
+            variant={sidebar.collapsed ? "rail" : "docked"}
+            onExpand={sidebar.expand}
+          />
+        )}
+        {!sidebar.isDesktop && sidebar.drawerOpen && (
+          <div className="fixed inset-0 z-40 flex" role="dialog" aria-modal="true" aria-label="Vault">
+            <div className="absolute inset-0 bg-scrim backdrop-blur-[2px]" onClick={sidebar.closeDrawer} />
+            <div className="relative h-full animate-[drawer-in_180ms_ease-out]">
+              <Sidebar
+                tree={tree}
+                selection={selection}
+                onSelect={navigate}
+                variant="drawer"
+                onClose={sidebar.closeDrawer}
+              />
+            </div>
+          </div>
+        )}
         <main className="min-w-0 flex-1 overflow-y-auto">
-          <div className={`mx-auto px-8 py-8 ${isPdf && !reviseOn ? "h-full max-w-5xl" : "max-w-3xl"}`}>
+          <div
+            className={`mx-auto px-4 py-6 sm:px-6 sm:py-8 lg:px-10 ${
+              isPdf && !reviseOn ? "h-full max-w-5xl" : sidebar.collapsed && sidebar.isDesktop ? "max-w-4xl" : "max-w-3xl"
+            }`}
+          >
             {treeError && (
               <p className="mb-4 rounded-lg border border-danger/30 bg-danger/5 p-3 text-sm text-danger">
                 {data.mode === "cloud" ? "Can't load your vault" : "Can't reach the viewer API"}: {treeError}
@@ -127,7 +166,7 @@ export default function App({ account }: { account?: AccountProps }) {
                 navigate={navigate}
               />
             ) : empty ? (
-              <EmptyVault />
+              <EmptyVault onConnectAI={account?.onConnectAI ?? (data.mode === "local" ? () => setConnectOpen(true) : undefined)} />
             ) : null}
           </div>
         </main>
@@ -136,7 +175,7 @@ export default function App({ account }: { account?: AccountProps }) {
   );
 }
 
-function EmptyVault() {
+function EmptyVault({ onConnectAI }: { onConnectAI?: () => void }) {
   return (
     <div className="mt-24 flex flex-col items-center text-center">
       <Inbox className="h-10 w-10 text-muted" />
@@ -146,6 +185,15 @@ function EmptyVault() {
         “Ingest https://github.com/owner/repo and build my revision vault.” New files appear here
         live.
       </p>
+      {onConnectAI && (
+        <button
+          type="button"
+          onClick={onConnectAI}
+          className="mt-6 inline-flex h-10 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-semibold text-on-accent shadow-sm hover:bg-accent/90"
+        >
+          <PlugZap className="h-4 w-4" /> Connect your AI
+        </button>
+      )}
     </div>
   );
 }

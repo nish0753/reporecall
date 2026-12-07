@@ -122,3 +122,70 @@ body {
 /* Cards add their own padding: no stray paragraph margins at the edges. */
 .prose-vault > :first-child, .prose-vault > :first-child > :first-child { margin-top: 0; }
 .prose-vault > :last-child, .prose-vault > :last-child > :last-child { margin-bottom: 0; }
+
+/* Small screens: wide tables and long code scroll inside the document, never the page. */
+.prose-vault .table-frame {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  margin: 1.5em 0;
+}
+.prose-vault .table-frame > table {
+  margin: 0;
+  width: 100%;
+}
+.prose-vault .table-frame tbody tr:last-child {
+  border-bottom: 0;
+}
+.prose-vault thead th {
+  background: var(--bg-subtle);
+  padding: 0.6rem 0.9rem;
+  white-space: nowrap; /* the table scrolls sideways instead */
+  vertical-align: middle;
+}
+.prose-vault tbody td {
+  padding: 0.55rem 0.9rem;
+  vertical-align: top;
+}
+.prose-vault pre {
+  border-radius: 12px;
+  overflow-x: auto;
+}
+.prose-vault p,
+.prose-vault li {
+  overflow-wrap: anywhere;
+}
+.prose-vault h1 {
+  font-size: 1.75rem;
+  line-height: 1.25;
+  margin-bottom: 0.75em;
+}
+@media (min-width: 1024px) {
+  .prose-vault h1 {
+    font-size: 2rem;
+  }
+}
+.prose-vault blockquote {
+  border-radius: 0 10px 10px 0;
+  background: var(--bg-subtle);
+  padding: 0.25rem 1rem;
+  font-style: normal;
+}
+
+/* Mobile drawer slide-in (App.tsx). */
+@keyframes drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

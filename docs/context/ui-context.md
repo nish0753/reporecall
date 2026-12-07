@@ -65,6 +65,32 @@ pattern repeats.
 
 ## Layout Patterns
 
+### Landing page (cloud, signed out; 2026-12-08)
+
+- `cloud/Landing.tsx` is the front page for signed-out visitors: nav (How it works,
+  Features, Privacy, FAQ, Sign in, Get started), a hero with a product illustration built
+  in HTML/CSS, four "how it works" steps, features, privacy/trust points, supported
+  chatbots as plain text (no logos), FAQ, a final call to action and a footer.
+- Facts only: what the tools really do. No invented numbers, testimonials or prices.
+- Connecting needs an account: every "connect" call to action goes to sign-up; the MCP
+  server URL is shown only after sign-in (Connect AI dialog). A new account opens Connect
+  AI right after verification.
+- Routing while signed out: `#/signup` and `#/signin` show the auth card (with a link back
+  home); anything else shows the landing page. A vault deep link (`#/projects/...`) goes
+  straight to sign-in and is kept for after it.
+
+### Responsive shell (2026-12-08)
+
+| Width | Sidebar | Top bar |
+| --- | --- | --- |
+| ≥ 1024px (`lg`) | Docked (288px). A toggle in the top bar (and ⌘/Ctrl+B) collapses it to a 64px rail of space icons with counts; clicking a rail icon expands it. The choice persists in localStorage `reporecall-sidebar`. | Full labels |
+| < 1024px | Hidden. A menu button opens it as a drawer (85vw, max 320px) over a scrim; it closes on selection, the scrim, Esc or its X. | Revise / Connect AI become icon buttons below `sm`/`md`; the live pill becomes a dot; the email hides |
+
+- Content padding grows with width (`px-4` → `px-6` → `px-10`); tables and code blocks
+  scroll sideways inside the document instead of widening the page.
+- Dialogs are bottom sheets on phones (full width, rounded top) and centered cards from `sm`.
+- Tap targets in the sidebar and top bar are at least 36px tall.
+
 - App shell: a top bar (title, active space, `Live Watcher Active` pill,
   `5-Min Revise` toggle), a collapsible left sidebar, and a main content pane.
 - Sidebar: fixed width (about 280px), with the tree grouped into Projects,

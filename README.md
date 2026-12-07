@@ -6,8 +6,8 @@ grounded interview-revision notes (cheatsheet, architecture, step-by-step
 workflows with real `file:line` references, Q&A) into a local vault at
 `~/.repo-vault/`. The server never calls an LLM. Your client is the LLM.
 
-**Status:** Phases 1–2 (local vault, GitHub AST harness, stdio MCP server, Mermaid → PNG
-diagrams, resume ingestion).
+**Status:** Phases 1–3 (local vault, GitHub AST harness, stdio MCP server, Mermaid → PNG
+diagrams, resume ingestion, live vault viewer).
 
 ## Setup
 
@@ -70,6 +70,31 @@ installed with nvm, add its directory to `env.PATH`, e.g.
 `PYTHONPATH` keeps the server importable even when macOS marks the venv's `.pth`
 files hidden (this happens in iCloud-synced folders such as `~/Desktop`), which
 makes Python skip them.
+
+## Vault viewer (live)
+
+```bash
+cd ui && npm install && npm run build && cd ..   # once, and after UI changes (Node 18+)
+uv run python -m reporecall.cli ui                # http://localhost:8765, opens a browser tab
+```
+
+The viewer only reads the vault. It updates live (watchdog → SSE) whenever your AI client
+calls a RepoRecall tool, and it binds to `127.0.0.1` because the vault holds personal data.
+Options: `--port`, `--no-open`, `--host` (prints a warning if not localhost).
+
+**Try live sync:** open *Cross-Questions* for a project, then ask your AI client to save a
+cross-question (or run the snippet below). The card appears without a refresh, with a green
+**Just Added via MCP** badge for 30 seconds.
+
+```bash
+PYTHONPATH=src uv run python -c "
+from reporecall import vault; from reporecall.storage.local import LocalStorageBackend
+print(vault.save_revision_note(LocalStorageBackend(), 'projects', '<repo-folder>',
+      'manual-test', 'Does live sync work?', 'Yes, via SSE.'))"
+```
+
+UI development with hot reload: run `reporecall ui --no-open` (API on :8765), then
+`cd ui && npm run dev` (http://localhost:5173, which proxies `/api`). UI tests: `cd ui && npm test`.
 
 ## Tools
 

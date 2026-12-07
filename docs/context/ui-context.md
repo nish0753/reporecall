@@ -1,7 +1,8 @@
 # UI Context
 
-The UI is built in Phase 3. The tokens below are a proposal that follows the
-spec's "clean Linear/Cursor light aesthetic"; confirm them before Phase 3.
+Implemented in Phase 3 (`ui/`). The tokens below are defined in
+`ui/src/index.css` and exposed to Tailwind under short names: `base`,
+`surface`, `subtle`, `ink`, `muted`, `accent`, `line`, `danger`, `live`.
 
 ## Theme
 
@@ -30,8 +31,10 @@ hex values in components.
 
 | Role      | Font  | Variable      |
 | --------- | ----- | ------------- |
-| UI text   | Inter | `--font-sans` |
-| Code/mono | JetBrains Mono | `--font-mono` |
+| UI text   | Inter (if installed), else the system UI stack | `--font-sans` |
+| Code/mono | JetBrains Mono (if installed), else SF Mono/Menlo | `--font-mono` |
+
+No web fonts are fetched: the viewer works offline and makes no third-party requests.
 
 ## Border Radius
 
@@ -43,8 +46,10 @@ hex values in components.
 
 ## Component Library
 
-Plain React components styled with Tailwind, in `ui/src/components/`. Markdown
-rendering uses `react-markdown` + `remark-gfm`. Add a new component only when a
+Plain React components styled with Tailwind 4, in `ui/src/components/`
+(no component library). Markdown rendering uses `react-markdown` +
+`remark-gfm`, wrapped in `Markdown.tsx`, with the `@tailwindcss/typography`
+plugin through the `.prose-vault` class. Add a new component only when a
 pattern repeats.
 
 ## Layout Patterns
@@ -58,7 +63,15 @@ pattern repeats.
   pills.
 - Q&A view: one card per entry. Entries younger than 30 s get a green
   `Just Added via MCP` badge.
-- Diagrams: inline previews that open a zoomable overlay with a download action.
+- Diagrams: inline previews that open a zoomable, pannable overlay (wheel,
+  +/-, 0 to reset, Esc to close) with a download action.
+- Resume: the folder lists Parsed Resume → Project Recall Map → Grill
+  Questions → Resume PDF. Resume docs show a "Resume PDF" header button that
+  opens an inline preview (open in new tab / download).
+- Notes: flat list under Notes, newest first, showing the title plus date.
+- 5-Min Revise: projects show the cheatsheet and the top 3 `03_interview_qa`
+  questions per section; resumes show the recall map and grill questions.
+  Answers start hidden (click to reveal).
 
 ## Icons
 

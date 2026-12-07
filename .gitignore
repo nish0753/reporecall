@@ -18,3 +18,6 @@ node_modules/
 
 # OS / editor
 .DS_Store
+
+# UI build output (rebuild with: cd ui && npm run build)
+ui/dist/

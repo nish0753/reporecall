@@ -43,6 +43,15 @@ def test_text_resume(storage: LocalStorageBackend) -> None:
     assert storage.list_files("resume", "jane-doe") == []  # nothing to copy for text
 
 
+def test_contract_requires_consent_before_saving(storage: LocalStorageBackend) -> None:
+    out = knowledge.ingest_resume(storage, "jane-doe", "\n".join(RESUME_LINES))
+    consent = out.index("## Consent (mandatory)")
+    assert consent < out.index("## Files to write")
+    assert "Save these revision notes to your RepoRecall vault" in out
+    assert "`resume/jane-doe`?" in out[consent:]
+    assert "If the user declines" in out and "Save our practice Q&A too?" in out
+
+
 @pytest.mark.parametrize(
     ("make", "match"),
     [

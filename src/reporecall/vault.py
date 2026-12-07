@@ -206,9 +206,19 @@ def _validate_source_path(file_path: str) -> str:
     return pure.as_posix()
 
 
-def get_code_slice(
+@dataclass(frozen=True)
+class CodeLines:
+    path: str
+    start: int
+    end: int
+    total: int
+    lines: list[str]
+
+
+def read_code_lines(
     clones_root: Path, repo: str, file_path: str, start_line: int, end_line: int
-) -> str:
+) -> CodeLines:
+    """Validated read of a line range from a repo's local clone (1-based, inclusive)."""
     repo = validate_folder("projects", repo)
     rel = _validate_source_path(file_path)
     repo_dir = (clones_root / repo).resolve()
@@ -228,9 +238,18 @@ def get_code_slice(
     if start_line > len(lines):
         raise InvalidPathError(f"{file_path} has only {len(lines)} lines.")
     end = min(end_line, len(lines))
-    width = len(str(end))
-    body = "\n".join(f"{n:>{width}} | {lines[n - 1]}" for n in range(start_line, end + 1))
-    return f"`{rel}:{start_line}-{end}` ({len(lines)} lines total)\n```\n{body}\n```"
+    return CodeLines(rel, start_line, end, len(lines), lines[start_line - 1 : end])
+
+
+def get_code_slice(
+    clones_root: Path, repo: str, file_path: str, start_line: int, end_line: int
+) -> str:
+    code = read_code_lines(clones_root, repo, file_path, start_line, end_line)
+    width = len(str(code.end))
+    body = "\n".join(
+        f"{n:>{width}} | {text}" for n, text in enumerate(code.lines, start=code.start)
+    )
+    return f"`{code.path}:{code.start}-{code.end}` ({code.total} lines total)\n```\n{body}\n```"
 
 
 def save_revision_note(

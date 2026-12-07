@@ -34,9 +34,12 @@
 - `src/reporecall/prompts/` holds the contracts returned to the MCP client
   (`vault_contract.md`, `resume_contract.md`). Handbook and notes conventions
   are in the server `INSTRUCTIONS` (`mcp_server.py`).
-- `src/reporecall/web_server.py` (Phase 3) is the read-only HTTP and SSE API over
-  `StorageBackend`.
-- `ui/` (Phase 3) is the React frontend.
+- `src/reporecall/web_server.py` is the read-only HTTP and SSE API over
+  `StorageBackend`. `web/parsing.py` turns vault Markdown into structured
+  steps, Q&A and cross-question entries. `web/watcher.py` (local only) maps
+  watchdog events to `{event, space, folder, filename, timestamp}` and fans
+  them out to SSE clients. The CLI is `reporecall ui`.
+- `ui/` is the React frontend. It never writes; all data comes from the API.
 - `supabase/` (Phase 4) holds SQL migrations.
 
 ## Storage Model
@@ -77,11 +80,22 @@
   (`GIT_CONFIG_*` → `http.https://github.com/.extraheader`). It never appears
   in clone URLs, argv, `.git/config`, `manifest.json` or logs, and it is
   scrubbed from error messages. Git credential prompts are always disabled.
+- The viewer binds to `127.0.0.1` and rejects foreign `Host` headers
+  (DNS-rebinding protection). `--host` other than localhost prints a warning
+  and disables the host check.
 - Diagram source leaves the machine only when `mmdc` is missing **and**
   `REPORECALL_ALLOW_KROKI_FALLBACK=true`. Otherwise rendering fails with
   install instructions.
 - `ingest_resume` reads local PDF paths. That's acceptable for the local stdio
   server only; the Phase 4 remote server must disable path mode (text only).
+- Resumes are never uploaded through RepoRecall. The user shares the resume
+  in their AI client, which passes the text to `ingest_resume`. Resume notes
+  and practice Q&A reach the vault only with the user's consent, as the resume
+  contract's Consent section requires.
+- Phase 4 cloud keeps no clone cache. Ingest clones into a temporary
+  directory, analyses the repo, writes notes and the manifest, then deletes
+  the clone. Code refs in the cloud UI are GitHub links pinned to
+  `last_commit_sha`, with no inline snippets.
 
 ## Invariants
 
@@ -99,3 +113,4 @@
    any message returned to the client.
 7. No vault content goes to a third-party service unless the user opted in
    (currently only the Kroki fallback).
+8. The viewer is read-only. Only MCP tools write to the vault.

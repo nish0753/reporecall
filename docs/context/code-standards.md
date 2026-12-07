@@ -10,7 +10,9 @@
 | Test (one)    | `uv run pytest tests/test_e2e.py::test_full_chain -q`            |
 | Test (opt-in) | `uv run pytest -m mmdc` (real mmdc) / `uv run pytest -m network` |
 | Lint / format | `uv run ruff check . && uv run ruff format --check .`            |
-| Build         | none (Phase 3 UI: `cd ui && npm run build`)                      |
+| Build (UI)    | `cd ui && npm run build` (tsc typecheck + vite build)            |
+| Test (UI)     | `cd ui && npm test` (vitest)                                     |
+| Run viewer    | `uv run python -m reporecall.cli ui`                             |
 
 ## General
 
@@ -63,7 +65,14 @@
 
 ## Styling
 
-- Phase 3: use the tokens in `ui-context.md`; no hardcoded colors.
+- Use the Tailwind theme names from `ui/src/index.css` (`bg-base`, `bg-surface`,
+  `bg-subtle`, `text-ink`, `text-muted`, `text-accent`, `border-line`,
+  `text-danger`, `bg-live`), which map to the `ui-context.md` tokens. No hex
+  values in components.
+- Keep pure logic in `ui/src/lib/` with vitest tests. Components stay
+  presentational.
+- Render user Markdown through `components/Markdown.tsx`; it resolves vault
+  images and code refs and keeps Python dunders literal.
 
 ## File Organization
 

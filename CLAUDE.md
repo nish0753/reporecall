@@ -21,6 +21,10 @@ uv run pytest -m mmdc                                  # opt-in: real mermaid-cl
 uv run pytest -m network                               # opt-in: tests needing internet
 uv run ruff check . && uv run ruff format --check .    # lint / format
 uv run python -m reporecall.cli mcp                    # stdio MCP server
+uv run python -m reporecall.cli ui                     # viewer on :8765 (serves ui/dist)
+cd ui && npm run build                                 # typecheck (tsc 7) + build UI
+cd ui && npm test                                      # vitest (pure helpers in src/lib)
+cd ui && npm run dev                                   # :5173, proxies /api to :8765
 ```
 
 ## Architecture in brief
@@ -58,6 +62,17 @@ LLM API.
   the Phase 3 UI parses (`## Step N: <Title>`, `**Code:** \`path:line\``, and
   cross-question entries `## [<UTC ISO>] <step_ref>`). Don't change these
   formats casually. Notes filenames are enforced as `YYYY-MM-DD_<slug>.md`.
+- `web_server.py`: `create_app(storage, clones_root=, watch_root=, ui_dist=)` is a
+  read-only FastAPI app: `/api/vault/tree`, `/api/vault/file?parse=true` (structured
+  workflow / Q&A / cross-question data from `web/parsing.py`), `/api/vault/assets/...`
+  (the flat notes folder is `_` in URLs), `/api/vault/code`, and `/api/events` (SSE, from
+  `web/watcher.py`, which bridges the watchdog thread to asyncio queues). It's
+  localhost-only via `TrustedHostMiddleware`.
+- `ui/`: React 19 + Vite 8 + Tailwind 4 (tokens in `src/index.css`, from
+  `ui-context.md`). Selection lives in the URL hash (`#/<space>/<folder|_>/<path>`); SSE
+  events bump per-file `ticks`, which make the open document refetch. Pure logic
+  (routing, labels, "Just Added" tracking, `protectDunders`) lives in `src/lib/vault.ts`
+  with tests.
 - The clone cache `<vault>/.clones/<repo>` is local working state, not vault
   content. `get_code_slice` reads only from it.
 
@@ -66,6 +81,8 @@ LLM API.
 - The repo lives in `~/Desktop`, where macOS flags `.venv` `.pth` files as
   hidden and Python skips them, so `import reporecall` can fail under `uv run`.
   pytest sets `pythonpath`; for ad-hoc runs, set `PYTHONPATH=src`.
+- Headless-browser checks: don't wait for `networkidle0`, because the SSE stream
+  never goes idle. Use `networkidle2` or selectors.
 - Tests must stay offline. They build local git repos in `tmp_path` (see
   `tests/conftest.py`) and call `vault.ingest_ref` with a `file://` `RepoRef`.
   The `ingest_repo` tool itself accepts only GitHub URLs.

@@ -1,0 +1,43 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+/* Design tokens from docs/context/ui-context.md. Components use the Tailwind names below. */
+:root {
+  --bg-base: #fbfbfc;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f4f5f7;
+  --text-primary: #16171a;
+  --text-muted: #6b6f76;
+  --accent-primary: #5e6ad2;
+  --border-default: #e6e7eb;
+  --state-error: #d93f3f;
+  --state-success: #1f9d55;
+}
+
+@theme inline {
+  --color-base: var(--bg-base);
+  --color-surface: var(--bg-surface);
+  --color-subtle: var(--bg-subtle);
+  --color-ink: var(--text-primary);
+  --color-muted: var(--text-muted);
+  --color-accent: var(--accent-primary);
+  --color-line: var(--border-default);
+  --color-danger: var(--state-error);
+  --color-live: var(--state-success);
+  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+html, body, #root { height: 100%; }
+body { @apply bg-base text-ink font-sans antialiased; }
+
+.prose-vault {
+  @apply prose prose-sm max-w-none prose-headings:text-ink prose-headings:font-semibold
+    prose-a:text-accent prose-code:before:content-none prose-code:after:content-none
+    prose-code:rounded prose-code:bg-subtle prose-code:px-1 prose-code:py-0.5
+    prose-code:font-normal prose-pre:bg-subtle prose-pre:text-ink prose-img:my-0;
+}
+
+.prose-vault-inline code {
+  @apply rounded bg-subtle px-1 py-0.5 font-mono text-[0.9em] font-normal;
+}

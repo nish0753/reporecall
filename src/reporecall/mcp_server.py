@@ -28,7 +28,9 @@ tools are deterministic. Write for someone revising in 5-10 minutes without an A
 - Repos: ingest_repo(url) → follow the returned contract → save_document per file, verifying
   every file:line with get_code_slice → render_diagram_png for HLD/LLD → save_revision_note
   during cross-questioning.
-- Resumes: ingest_resume(name, text_or_pdf_path) → follow the returned contract.
+- Resumes: the user shares a resume in chat (attachment or paste). Call ingest_resume only
+  when they ask to revise it with RepoRecall or agree to it, passing the resume TEXT, then
+  follow the returned contract. Nothing is saved to the vault without the user's consent.
 - Handbooks: when asked for a study guide, save chapters with save_document(space="handbooks",
   folder="<topic-slug>", filename="NN_<chapter-slug>.md"), starting with 00_overview.md
   (chapter list + key takeaways). Each chapter: '# <Title>', short sections, a '## Key
@@ -139,9 +141,11 @@ def build_server(storage: StorageBackend, clones_root: Path) -> MCPServer:
     def ingest_resume(name: str, resume_text_or_pdf_path: str) -> str:
         """Load a resume into resume/<name>/ and return its text plus the resume contract.
 
-        resume_text_or_pdf_path: either the pasted resume text, or an absolute path to a
-        local .pdf (its text is extracted and a copy saved as resume.pdf). Then write
-        resume_parsed.md, project_recall_map.md and grill_questions.md as the contract says.
+        Call only when the user asks for it or agrees. Text writes nothing by itself.
+        resume_text_or_pdf_path: preferably the resume text the user shared in chat. On the
+        local server it may also be an absolute path to a local .pdf (its text is extracted
+        and a copy is saved as resume.pdf). Then follow the contract: ask before saving
+        resume_parsed.md, project_recall_map.md, grill_questions.md or practice Q&A.
         """
         return knowledge.ingest_resume(storage, name, resume_text_or_pdf_path)
 

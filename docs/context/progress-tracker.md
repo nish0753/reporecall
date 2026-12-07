@@ -4,11 +4,12 @@ Update this file after every meaningful implementation change.
 
 ## Current Phase
 
-- Phases 1 and 2 are complete. Phase 3 has not started.
+- Phases 1–3 are complete. Phase 4 has not started.
 
 ## Current Goal
 
-- Phase 3: a real-time vault viewer (FastAPI + watchdog SSE + React/Vite/Tailwind).
+- Phase 4: cloud deployment (Supabase auth/DB/storage/realtime, remote MCP over
+  streamable-http, Docker, deployment checklist).
 
 ## Completed
 
@@ -22,6 +23,8 @@ Update this file after every meaningful implementation change.
     output.
   - Default-branch auto-detection (`ls-remote --symref`); `branch` is optional.
     Verified live: markupsafe → `main`, git/git → `master`.
+- Phase 2 committed as `266dcca` (2026-12-07), together with the resolved
+  decisions.
 - Phase 2 (2026-12-07):
   - `harness/diagrams.py`: `mmdc` (`-t default -b white -s 2`) plus the opt-in
     Kroki fallback (`REPORECALL_ALLOW_KROKI_FALLBACK`). With neither available
@@ -45,22 +48,53 @@ Update this file after every meaningful implementation change.
     Mermaid backend hung for every client on 2026-12-07 (its Graphviz endpoint
     answered in 0.7s). The request shape is covered by the local-stub tests.
 
+- Phase 3 (2026-12-07):
+  - `web_server.py`: a read-only FastAPI app with tree, file (`parse=true` →
+    workflow steps / Q&A sections / cross-question entries), assets
+    (png/pdf/svg; `_` for the flat notes folder; `?download=true`), code
+    snippets from the clone cache, and SSE `/api/events`. It's
+    localhost-only through `TrustedHostMiddleware`. `reporecall ui
+    [--port --host --no-open]` serves the built `ui/dist`.
+  - `web/watcher.py`: watchdog → asyncio fan-out. It ignores `.clones` and
+    atomic-write temp files. Measured SSE latency: 0–17 ms per write (spec
+    target: ≤200 ms), and a test enforces the median is under 200 ms.
+  - `ui/` (React 19, Vite 8, Tailwind 4, TypeScript 7):
+    - top bar with active space, live pill and 5-Min Revise;
+    - collapsible, searchable sidebar with flat Notes and resume reading order
+      (PDF last);
+    - workflow Step Cards with clickable `file:line` pills (inline source plus a
+      GitHub link at the ingested sha);
+    - Markdown with zoomable, downloadable diagrams;
+    - Q&A cards (hidden answers in Revise mode);
+    - cross-question cards with a 30 s "Just Added via MCP" badge;
+    - inline resume PDF preview.
+  - Tests: 100 Python (20 new for the web layer, including real uvicorn + SSE)
+    and 8 vitest.
+  - Headless Chrome (puppeteer) end to end on a seeded markupsafe vault: every
+    view rendered with no console errors. `save_revision_note` → the badge
+    appeared 15–85 ms after the write returned, on the same page without a
+    reload.
+  - Bugs found by the browser pass and fixed: card overflow from long code
+    lines; Markdown in titles and questions rendering literally; Python
+    dunders (`__html__`) rendering as bold.
+
 ## In Progress
 
 - None.
 
 ## Next Up
 
-- Phase 3, unit 1: `web_server.py` read-only API (`/api/vault/tree`,
-  `/api/vault/file` with workflow step parsing, `/api/vault/assets/...`) and
-  `reporecall ui`.
-- Phase 3, unit 2: watchdog → SSE `/api/events` (target ≤200 ms).
-- Phase 3, unit 3: the `ui/` React app (shell, tree, Markdown, step cards, Q&A
-  cards, 5-Min Revise).
+- Phase 4, unit 1: `supabase/migrations/001_init.sql` (tables, RLS, the
+  `vault-assets` bucket).
+- Phase 4, unit 2: `SupabaseStorageBackend(user_id)` against the
+  `StorageBackend` contract tests.
+- Phase 4, unit 3: the remote MCP over streamable-http with bearer-token auth,
+  plus the Dockerfile.
+- Phase 4, unit 4: UI auth, Supabase Realtime in place of SSE, and the
+  "Connect AI (MCP)" modal.
 
 ## Open Questions
 
-- Confirm the proposed UI tokens in `ui-context.md` before Phase 3.
 - `save_revision_note` currently refuses the flat `notes` space. Should notes
   support appended Q&A?
 
@@ -77,8 +111,36 @@ Update this file after every meaningful implementation change.
   default `HEAD` branch. An explicit `branch` still overrides it.
 - **Git:** the repo is initialised with a `.gitignore`; Phase 1 is the initial
   commit.
+- **Cloud code refs (Phase 4):** GitHub links only. The remote server clones a
+  repo just to analyse it and create the notes, then discards the clone; it
+  keeps no clone cache and never re-clones to show a snippet. The cloud UI's
+  code pills link to `github.com/<repo>/blob/<last_commit_sha>/<path>#L<line>`.
+- **Resumes are never uploaded to RepoRecall:** no upload UI, local or cloud.
+  The user shares the resume with their AI client (Claude, ChatGPT and so on),
+  and the client passes the text to `ingest_resume`. Resume notes and practice
+  Q&A are saved only when the user asks or agrees. The resume contract's
+  "Consent (mandatory)" section and the server instructions enforce this.
+  The remote `ingest_resume` takes text only; PDF path mode stays local.
 
 ## Architecture Decisions
+
+- **Parsing for the viewer is server-side** (`web/parsing.py`, pytest-covered),
+  so Phase 4 can reuse it; the UI renders the structured data and falls back
+  to Markdown.
+- **SSE payload:** `{event: "file_updated"|"file_deleted", space, folder,
+  filename, timestamp}` plus an initial `{event: "ready"}`. The UI bumps a
+  per-file tick, the open document refetches, and the tree refetch is
+  debounced (120 ms). After a reconnect, everything refetches.
+- **"Just Added via MCP"** marks entries that appear after an SSE refresh,
+  for 30 s. On first load, only entries whose own timestamp is under 30 s old
+  are badged.
+- **Clicking a code pill** shows source from the local clone (±3 lines of
+  context) and links to GitHub at `last_commit_sha`. The GitHub link also
+  works for the cloud.
+- **`ui/dist` isn't committed;** `reporecall ui` serves it when built and
+  explains how to build it otherwise.
+- **Python dunders stay literal in Markdown** (`protectDunders`).
+  Underscore-bold (`__x__`) is unsupported; use `**x**`.
 
 - **Token transport:** `GIT_CONFIG_COUNT/KEY_0/VALUE_0` →
   `http.https://github.com/.extraheader: AUTHORIZATION: basic …`. This is

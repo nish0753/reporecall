@@ -1,6 +1,13 @@
-import { BrainCircuit, Timer } from "lucide-react";
+import { BrainCircuit, LogOut, PlugZap, Timer } from "lucide-react";
 import type { LiveStatus } from "../hooks/useVaultEvents";
 import type { Selection } from "../lib/vault";
+
+/** Cloud mode only: the signed-in user and their actions. */
+export interface AccountProps {
+  email: string;
+  onConnectAI: () => void;
+  onSignOut: () => void;
+}
 
 interface TopBarProps {
   selection: Selection | null;
@@ -8,20 +15,26 @@ interface TopBarProps {
   revise: boolean;
   canRevise: boolean;
   onToggleRevise: () => void;
+  mode: "local" | "cloud";
+  account?: AccountProps;
 }
 
+const LIVE_LABEL = { local: "Live Watcher Active", cloud: "Realtime Connected" };
+const OFFLINE_LABEL = { local: "Watcher Offline", cloud: "Realtime Offline" };
+
 const STATUS: Record<LiveStatus, { label: string; dot: string; pill: string }> = {
-  live: { label: "Live Watcher Active", dot: "bg-live", pill: "border-live/30 bg-live/10 text-live" },
+  live: { label: "", dot: "bg-live", pill: "border-live/30 bg-live/10 text-live" },
   connecting: {
     label: "Reconnecting…",
     dot: "bg-amber-500",
     pill: "border-amber-500/30 bg-amber-500/10 text-amber-700",
   },
-  offline: { label: "Watcher Offline", dot: "bg-danger", pill: "border-danger/30 bg-danger/10 text-danger" },
+  offline: { label: "", dot: "bg-danger", pill: "border-danger/30 bg-danger/10 text-danger" },
 };
 
-export function TopBar({ selection, status, revise, canRevise, onToggleRevise }: TopBarProps) {
+export function TopBar({ selection, status, revise, canRevise, onToggleRevise, mode, account }: TopBarProps) {
   const s = STATUS[status];
+  const label = status === "live" ? LIVE_LABEL[mode] : status === "offline" ? OFFLINE_LABEL[mode] : s.label;
   return (
     <header className="flex h-12 shrink-0 items-center gap-4 border-b border-line bg-surface px-4">
       <div className="flex items-center gap-2 font-semibold tracking-tight">
@@ -43,7 +56,7 @@ export function TopBar({ selection, status, revise, canRevise, onToggleRevise }:
           {status === "live" && <span className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-60 ${s.dot}`} />}
           <span className={`relative inline-flex h-2 w-2 rounded-full ${s.dot}`} />
         </span>
-        {s.label}
+        {label}
       </span>
       <button
         type="button"
@@ -59,6 +72,31 @@ export function TopBar({ selection, status, revise, canRevise, onToggleRevise }:
         <Timer className="h-4 w-4" />
         {revise ? "Exit Revise" : "5-Min Revise"}
       </button>
+      {account && (
+        <>
+          <button
+            type="button"
+            data-testid="connect-ai"
+            onClick={account.onConnectAI}
+            className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink shadow-sm hover:border-accent hover:text-accent"
+          >
+            <PlugZap className="h-4 w-4" />
+            Connect AI
+          </button>
+          <span className="hidden max-w-48 truncate text-xs text-muted md:inline" title={account.email}>
+            {account.email}
+          </span>
+          <button
+            type="button"
+            onClick={account.onSignOut}
+            title="Sign out"
+            aria-label="Sign out"
+            className="rounded-md p-1.5 text-muted hover:bg-subtle hover:text-ink"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
+        </>
+      )}
     </header>
   );
 }

@@ -1,4 +1,4 @@
-// Typed client for the viewer API (src/reporecall/web_server.py).
+// Vault data types, shared by the local API (web_server.py) and the cloud source (Supabase).
 
 export type Space = "projects" | "resume" | "handbooks" | "notes";
 export const SPACES: Space[] = ["projects", "resume", "handbooks", "notes"];
@@ -82,7 +82,7 @@ export interface CodeSnippet {
 }
 
 export interface VaultEvent {
-  event: "ready" | "file_updated" | "file_deleted";
+  event: "ready" | "file_updated" | "file_deleted" | "tree_changed";
   space?: Space;
   folder?: string;
   filename?: string;
@@ -96,32 +96,4 @@ export class ApiError extends Error {
   ) {
     super(message);
   }
-}
-
-async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(url, { headers: { Accept: "application/json" } });
-  if (!res.ok) {
-    let detail = res.statusText;
-    try {
-      detail = (await res.json()).detail ?? detail;
-    } catch {
-      /* non-JSON error body */
-    }
-    throw new ApiError(res.status, detail);
-  }
-  return (await res.json()) as T;
-}
-
-export function fetchTree(): Promise<Tree> {
-  return getJson<Tree>("/api/vault/tree");
-}
-
-export function fetchDoc(space: Space, folder: string, path: string): Promise<Doc> {
-  const q = new URLSearchParams({ space, folder, path, parse: "true" });
-  return getJson<Doc>(`/api/vault/file?${q}`);
-}
-
-export function fetchCode(repo: string, path: string, start: number, end: number) {
-  const q = new URLSearchParams({ repo, path, start: String(start), end: String(end) });
-  return getJson<CodeSnippet>(`/api/vault/code?${q}`);
 }

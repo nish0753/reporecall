@@ -12,7 +12,7 @@ partial and the UI falls back to plain Markdown.
 from __future__ import annotations
 
 import re
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -159,3 +159,19 @@ def parse_cross_questions(text: str) -> list[CrossQuestion]:
             )
         )
     return entries
+
+
+def parse_document(path: str, content: str) -> dict[str, Any]:
+    """`kind` plus the structured field for it (workflow, qa or entries), JSON-ready.
+
+    `ui/src/lib/parsing.ts` mirrors this; tests/fixtures/parsing keeps them equal.
+    """
+    kind = doc_kind(path)
+    out: dict[str, Any] = {"kind": kind}
+    if kind == "workflow":
+        out["workflow"] = parse_workflow(content).model_dump()
+    elif kind == "interview_qa":
+        out["qa"] = [s.model_dump() for s in parse_interview_qa(content)]
+    elif kind == "cross_questions":
+        out["entries"] = [e.model_dump() for e in parse_cross_questions(content)]
+    return out

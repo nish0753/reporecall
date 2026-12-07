@@ -1,5 +1,6 @@
 import { FileText, GitBranch, Loader2 } from "lucide-react";
 import type { FolderNode, ProjectMeta } from "../api";
+import { useData } from "../data/source";
 import { useDoc } from "../hooks/useDoc";
 import { DocContext } from "../lib/context";
 import {
@@ -23,7 +24,8 @@ interface DocPaneProps {
 export function DocPane({ selection, folderNode, tick, navigate }: DocPaneProps) {
   const { space, folder, path } = selection;
   const meta = space === "projects" ? (folderNode?.meta ?? null) : null;
-  const ctx = { space, folder, path, meta, hasClone: space === "projects", navigate };
+  const data = useData();
+  const ctx = { space, folder, path, meta, hasClone: data.codeSnippets && space === "projects", navigate };
 
   return (
     <DocContext.Provider value={ctx}>

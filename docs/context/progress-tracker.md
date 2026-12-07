@@ -4,7 +4,8 @@ Update this file after every meaningful implementation change.
 
 ## Current Phase
 
-- Phases 1–3 are complete. Phase 4 has not started.
+- Phases 1–4 are built (Phase 3 committed as `8103d28`). Phase 4 has offline tests
+  only and is waiting for a live deployment (`docs/deployment.md`).
 
 ## Current Goal
 
@@ -78,22 +79,86 @@ Update this file after every meaningful implementation change.
     lines; Markdown in titles and questions rendering literally; Python
     dunders (`__html__`) rendering as bold.
 
+- Phase 4, units 1–4 (2026-12-07):
+  - `supabase/migrations/001_init.sql`:
+    - RLS on every table; vault tables are SELECT-only for users;
+    - a composite `(folder_id, user_id)` FK stops cross-user rows;
+    - the private `vault-assets` bucket with an owner-prefix policy;
+    - Realtime publication.
+  - `storage/supabase_gateway.py` (protocol plus `httpx` PostgREST/Storage
+    client; the service key is scrubbed from errors) and
+    `storage/supabase.py`. `StorageBackend.append_revision_note` with the
+    shared formatter in `storage/revision.py`: local appends Markdown, cloud
+    inserts rows, and both render the same `04_cross_questions.md`.
+  - Remote MCP (`remote.py`, `reporecall serve`):
+    - the SDK bearer middleware with `SupabaseTokenVerifier` (`rr_` tokens,
+      SHA-256 lookup, `last_used_at` at most hourly);
+    - per-call `SupabaseStorageBackend` from `get_access_token()`;
+    - stateless JSON streamable-http and `/healthz`.
+    `mcp_server.ServerMode` separates local from cloud: ephemeral-clone ingest
+    (skipped when the remote head is unchanged), `get_code_slice` from
+    `raw.githubusercontent.com` at `last_commit_sha`, and a text-only resume.
+  - `Dockerfile` (python 3.11-slim, git, Debian Chromium, Node 22,
+    mermaid-cli 12, uv, uid 1000, `$PORT` defaulting to 7860), `.dockerignore`
+    and `docker/puppeteer.json`.
+  - Tests: 146 Python. Static migration and Dockerfile checks; the storage
+    contract run against both backends; user isolation and a check that every
+    gateway call is user-scoped; `MockTransport` request shapes; the tool chain
+    on Supabase. A real uvicorn and SDK client over HTTP prove 401s and that
+    each token writes only to its owner.
+  - Not verified: the migration against a real Postgres, the Docker build
+    (there's no Docker here), and live Supabase. All are covered by the
+    deployment checklist.
+
+- Phase 4, units 5–7 (2026-12-07):
+  - `ui/src/data/` (`DataSource`; `local.ts` is the old fetch/SSE code, `cloud.ts`
+    is supabase-js).
+    - Cloud tree from paged `folders`, `documents` and `revision_notes` selects.
+    - `04_cross_questions.md` is rendered from rows (`renderCrossQuestions`
+      mirrors `storage/revision.py`).
+    - Assets use cached signed URLs (`useAssetUrl`).
+    - Realtime `postgres_changes` is filtered to the user; unknown folders
+      trigger a `tree_changed` reload.
+  - `lib/parsing.ts`: a TypeScript port of `web/parsing.py`.
+    `tests/fixtures/parsing/` (7 cases, `expected.json` from Python) is
+    checked by pytest and vitest.
+  - Cloud shell (lazy-loaded, so the local bundle has no supabase-js):
+    - Sign-in / sign-up.
+    - Connect AI modal: create, list and revoke tokens; the token is shown
+      once; snippets for Claude Code, Claude Desktop (`mcp-remote`), Cursor
+      and Gemini CLI.
+    - TopBar shows the account and "Realtime Connected"; cloud code pills are
+      GitHub links.
+  - `docs/deployment.md` (Supabase → Hugging Face Spaces or Render → Vercel →
+    a 7-step verification); README and CLAUDE.md updated.
+  - Checks:
+    - 147 Python tests and 19 vitest; `npm run build` (tsc 7) is clean.
+    - The local headless-Chrome e2e on the rebuilt UI passes all 8 checks
+      with no console errors (badge 4 ms after the write).
+    - A cloud-mode smoke test (dummy Supabase) rendered sign-in, sign-up, the
+      app shell and the Connect AI modal with no page errors.
+  - **Not verified live:** Supabase queries, RLS, Realtime and signed URLs
+    against a real project, plus the Docker build. Run `docs/deployment.md`
+    step 4.
+
 ## In Progress
 
-- None.
+- None. Phase 4 is waiting for a live deployment.
 
 ## Next Up
 
-- Phase 4, unit 1: `supabase/migrations/001_init.sql` (tables, RLS, the
-  `vault-assets` bucket).
-- Phase 4, unit 2: `SupabaseStorageBackend(user_id)` against the
-  `StorageBackend` contract tests.
-- Phase 4, unit 3: the remote MCP over streamable-http with bearer-token auth,
-  plus the Dockerfile.
-- Phase 4, unit 4: UI auth, Supabase Realtime in place of SSE, and the
-  "Connect AI (MCP)" modal.
+- Deploy following `docs/deployment.md` and run its verification checklist;
+  record the results here.
+- Possible follow-ups (open questions): OAuth for web-chat clients; Q&A on
+  notes.
 
 ## Open Questions
+
+- Web-chat clients (claude.ai custom connectors, ChatGPT connectors) require
+  OAuth or no auth. They can't send a static bearer header. Phase 4 targets
+  clients that accept headers: Claude Code, Claude Desktop through
+  `mcp-remote`, Cursor and Gemini CLI. Should OAuth (Supabase as the
+  authorization server) follow as a later phase?
 
 - `save_revision_note` currently refuses the flat `notes` space. Should notes
   support appended Q&A?
@@ -121,6 +186,16 @@ Update this file after every meaningful implementation change.
   Q&A are saved only when the user asks or agrees. The resume contract's
   "Consent (mandatory)" section and the server instructions enforce this.
   The remote `ingest_resume` takes text only; PDF path mode stays local.
+- **Cloud UI reads Supabase directly** (user, Phase 4 planning). There's no
+  Python API in the cloud, so a sleeping container never delays the viewer.
+  The parsers are ported to TypeScript and kept equal to the Python ones by
+  shared fixtures.
+- **Phase 4 verification is offline for now** (user). There's no Docker or
+  Supabase CLI here. Everything is tested against an in-memory gateway and
+  `httpx.MockTransport`; live checks happen at deployment, following the
+  checklist.
+- **Cloud is public repos only.** The remote server ignores `GITHUB_TOKEN` so
+  one user can't reach another user's private repos.
 
 ## Architecture Decisions
 

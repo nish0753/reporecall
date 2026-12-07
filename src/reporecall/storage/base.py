@@ -6,6 +6,12 @@ from abc import ABC, abstractmethod
 from typing import Any
 
 from reporecall.storage.paths import SPACES
+from reporecall.storage.revision import (
+    CROSS_QUESTIONS_FILE,
+    RevisionNote,
+    cross_questions_header,
+    format_entry,
+)
 
 MANIFEST_FILENAME = "manifest.json"
 
@@ -52,6 +58,17 @@ class StorageBackend(ABC):
     @abstractmethod
     def save_binary(self, space: str, folder: str, path: str, data: bytes) -> None:
         """Create or overwrite a binary file (PNG diagrams, PDF resumes)."""
+
+    def append_revision_note(self, space: str, folder: str, note: RevisionNote) -> None:
+        """Append one cross-question entry to the folder's 04_cross_questions.md.
+
+        The default appends formatted Markdown; backends with structured storage
+        override it and render the same document in read_file.
+        """
+        entry = format_entry(note)
+        if not self.exists(space, folder, CROSS_QUESTIONS_FILE):
+            entry = cross_questions_header(folder) + entry
+        self.append_file(space, folder, CROSS_QUESTIONS_FILE, entry)
 
     @abstractmethod
     def get_manifest(self, repo: str) -> dict[str, Any] | None:

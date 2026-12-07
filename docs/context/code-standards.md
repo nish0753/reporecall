@@ -13,6 +13,8 @@
 | Build (UI)    | `cd ui && npm run build` (tsc typecheck + vite build)            |
 | Test (UI)     | `cd ui && npm test` (vitest)                                     |
 | Run viewer    | `uv run python -m reporecall.cli ui`                             |
+| Remote MCP    | `uv run python -m reporecall.cli serve` (needs `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`) |
+| UI cloud mode | `VITE_SUPABASE_URL=... VITE_SUPABASE_ANON_KEY=... npm run dev`   |
 
 ## General
 
@@ -62,6 +64,12 @@
   `@pytest.mark.mmdc`. They are skipped by default. Offline tests stub external
   tools instead: a fake `mmdc` script on `PATH`, a local HTTP server for Kroki,
   and generated PDFs/PNGs (`tests/helpers.py`).
+- Supabase code is tested offline. `FakeSupabaseGateway` (in-memory) backs the
+  `StorageBackend` contract tests, and `httpx.MockTransport` checks the real
+  gateway's requests. Live Supabase tests, if added, are marked
+  `@pytest.mark.supabase` and skipped by default.
+- A change to `web/parsing.py` or `ui/src/lib/parsing.ts` updates the shared
+  fixtures in `tests/fixtures/parsing/`. Both test suites read them.
 
 ## Styling
 
@@ -73,6 +81,9 @@
   presentational.
 - Render user Markdown through `components/Markdown.tsx`; it resolves vault
   images and code refs and keeps Python dunders literal.
+- Components get data only through the `DataSource` interface in
+  `ui/src/data/`. They never call `fetch` or supabase-js directly, so local and
+  cloud modes share every view.
 
 ## File Organization
 

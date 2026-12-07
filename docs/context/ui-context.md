@@ -73,6 +73,18 @@ pattern repeats.
   questions per section; resumes show the recall map and grill questions.
   Answers start hidden (click to reveal).
 
+- Cloud mode (Phase 4):
+  - Signed out: a centered sign-in card (email and password, a toggle between
+    Sign in and Sign up) on `bg-base`.
+  - Signed in: the top bar shows the user's email, a `Connect AI` button and
+    Sign out. The live pill reads `Realtime Connected`.
+  - Connect AI modal:
+    - token list (label, created, last used, Revoke);
+    - "Generate token", which shows the token once with a copy button;
+    - tabs with ready-to-paste config for Claude Code, Claude Desktop
+      (`mcp-remote`), Cursor and Gemini CLI.
+  - Code pills link to GitHub only, with no inline snippet.
+
 ## Icons
 
 Lucide React, stroke icons only: `h-4 w-4` inline and `h-5 w-5` in buttons.

@@ -122,6 +122,18 @@ def detect_default_branch(ref: RepoRef, token: str | None = None) -> str:
     return m.group("branch")
 
 
+def remote_head_sha(ref: RepoRef, branch: str, token: str | None = None) -> str | None:
+    """The commit `branch` points at on the remote, or None if the branch doesn't exist."""
+    try:
+        out = Git().ls_remote(
+            ref.clone_url, f"refs/heads/{branch}", env=git_env(token), kill_after_timeout=60
+        )
+    except GitCommandError as exc:
+        raise _git_error("ls-remote", exc, token) from exc
+    first = out.split()
+    return first[0] if first else None
+
+
 def sync_repo(
     ref: RepoRef, branch: str, dest: Path, last_sha: str | None, token: str | None = None
 ) -> SyncResult:

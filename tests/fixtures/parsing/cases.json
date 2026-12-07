@@ -1,0 +1,9 @@
+[
+  {"file": "workflow_basic.md", "path": "02_workflows/fetch-user.md"},
+  {"file": "workflow_crlf.md", "path": "02_workflows/crlf.md"},
+  {"file": "workflow_no_steps.md", "path": "02_workflows/empty.md"},
+  {"file": "interview_qa.md", "path": "03_interview_qa.md"},
+  {"file": "grill_flat.md", "path": "grill_questions.md"},
+  {"file": "cross_questions.md", "path": "04_cross_questions.md"},
+  {"file": "interview_qa.md", "path": "00_cheatsheet.md"}
+]

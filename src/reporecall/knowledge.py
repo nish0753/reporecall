@@ -62,12 +62,24 @@ def _existing_projects(storage: StorageBackend) -> str:
     return ", ".join(items) if items else "(none yet)"
 
 
-def ingest_resume(storage: StorageBackend, name: str, resume_text_or_pdf_path: str) -> str:
+def ingest_resume(
+    storage: StorageBackend,
+    name: str,
+    resume_text_or_pdf_path: str,
+    *,
+    allow_pdf_path: bool = True,
+) -> str:
+    """`allow_pdf_path=False` (the hosted server) accepts resume text only."""
     folder = validate_folder("resume", name.strip())
     value = resume_text_or_pdf_path.strip()
     if not value:
         raise ResumeError("Pass the resume text or an absolute path to a .pdf file.")
 
+    if looks_like_pdf_path(value) and not allow_pdf_path:
+        raise ResumeError(
+            "This hosted server can't read files from your computer. Pass the resume "
+            "text instead (copy it from the resume the user shared in the chat)."
+        )
     if looks_like_pdf_path(value):
         pdf = extract_pdf_text(value)
         storage.save_binary("resume", folder, RESUME_PDF_NAME, pdf.pdf_bytes)

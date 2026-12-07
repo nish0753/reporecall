@@ -1,5 +1,6 @@
 import { Timer } from "lucide-react";
 import type { FolderNode } from "../api";
+import { useData } from "../data/source";
 import { useDoc } from "../hooks/useDoc";
 import { DocContext } from "../lib/context";
 import { selectionKey, type Selection } from "../lib/vault";
@@ -23,6 +24,7 @@ interface ReviseViewProps {
 }
 
 export function ReviseView({ space, folderNode, ticks, navigate }: ReviseViewProps) {
+  const data = useData();
   const plan = revisePlan(space)!;
   const folder = folderNode.name;
   const summary = useDoc(space, folder, plan.summary, ticks[selectionKey(space, folder, plan.summary)] ?? 0);
@@ -32,7 +34,7 @@ export function ReviseView({ space, folderNode, ticks, navigate }: ReviseViewPro
     folder,
     path: plan.summary,
     meta: folderNode.meta,
-    hasClone: space === "projects",
+    hasClone: data.codeSnippets && space === "projects",
     navigate,
   };
 

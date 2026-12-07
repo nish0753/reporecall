@@ -1,12 +1,13 @@
-"""MCP adapter: registers vault tools on an MCPServer and runs it over stdio."""
+"""MCP adapter: registers vault tools on an MCPServer (local stdio or hosted HTTP)."""
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from functools import wraps
 from pathlib import Path
-from typing import ParamSpec, TypeVar
+from typing import Any, ParamSpec, TypeVar
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -55,9 +56,54 @@ def _as_tool_errors(fn: Callable[P, R]) -> Callable[P, R]:
     return wrapper
 
 
+CLOUD_NOTE = """
+- This is the hosted RepoRecall server: public GitHub repos only, and resumes as text only
+  (it can't read files from the user's computer)."""
+
+
+@dataclass(frozen=True)
+class ServerMode:
+    """What differs between the local stdio server and the hosted server."""
+
+    storage: Callable[[], StorageBackend]  # resolved per tool call (per user when hosted)
+    ingest: Callable[[StorageBackend, str, str | None], str]
+    code_slice: Callable[[StorageBackend, str, str, int, int], str]
+    allow_pdf_path: bool
+    instructions: str
+
+
+def local_mode(storage: StorageBackend, clones_root: Path) -> ServerMode:
+    return ServerMode(
+        storage=lambda: storage,
+        ingest=lambda st, url, branch: vault.ingest_repo(st, clones_root, url, branch),
+        code_slice=lambda _st, repo, path, a, b: vault.get_code_slice(
+            clones_root, repo, path, a, b
+        ),
+        allow_pdf_path=True,
+        instructions=INSTRUCTIONS,
+    )
+
+
+def cloud_mode(storage: Callable[[], StorageBackend], fetch: vault.SourceFetcher) -> ServerMode:
+    return ServerMode(
+        storage=storage,
+        ingest=vault.ingest_repo_ephemeral,
+        code_slice=lambda st, repo, path, a, b: vault.get_code_slice_remote(
+            st, fetch, repo, path, a, b
+        ),
+        allow_pdf_path=False,
+        instructions=INSTRUCTIONS + CLOUD_NOTE,
+    )
+
+
 def build_server(storage: StorageBackend, clones_root: Path) -> MCPServer:
-    """Build an MCP server bound to one storage backend (one user's vault)."""
-    server = MCPServer(name="reporecall", instructions=INSTRUCTIONS)
+    """Build a local MCP server bound to one storage backend (one user's vault)."""
+    return build_mode_server(local_mode(storage, clones_root))
+
+
+def build_mode_server(mode: ServerMode, **server_kwargs: Any) -> MCPServer:
+    """Register the vault tools. server_kwargs go to MCPServer (auth, token_verifier)."""
+    server = MCPServer(name="reporecall", instructions=mode.instructions, **server_kwargs)
 
     @server.tool()
     @_as_tool_errors
@@ -68,9 +114,9 @@ def build_server(storage: StorageBackend, clones_root: Path) -> MCPServer:
         map (entry points, classes, functions with line numbers, resolved calls) and the
         vault contract: the exact files and formats you must write next with save_document.
         Leave branch empty to use the repo's default branch; pass one to override.
-        Private repos work when the server has GITHUB_TOKEN set.
+        Private repos work only on a local server with GITHUB_TOKEN set.
         """
-        return vault.ingest_repo(storage, clones_root, github_url, branch or None)
+        return mode.ingest(mode.storage(), github_url, branch or None)
 
     @server.tool()
     @_as_tool_errors
@@ -83,18 +129,18 @@ def build_server(storage: StorageBackend, clones_root: Path) -> MCPServer:
         'chapter-01-basics.md', or for notes '2026-01-31_consistent-hashing.md'.
         04_cross_questions.md is append-only: use save_revision_note for it.
         """
-        return vault.save_document(storage, space, folder, filename, content)
+        return vault.save_document(mode.storage(), space, folder, filename, content)
 
     @server.tool()
     @_as_tool_errors
     def get_code_slice(repo: str, file_path: str, start_line: int, end_line: int) -> str:
-        """Return exact, line-numbered source lines from the ingested repo's local clone.
+        """Return exact, line-numbered source lines of the ingested repo at its ingested commit.
 
         repo: the vault folder name returned by ingest_repo. file_path: repo-relative path
         as shown in the symbol map. Lines are 1-based and inclusive; at most 400 per call.
         Use this to verify every file:line you cite.
         """
-        return vault.get_code_slice(clones_root, repo, file_path, start_line, end_line)
+        return mode.code_slice(mode.storage(), repo, file_path, start_line, end_line)
 
     @server.tool()
     @_as_tool_errors
@@ -106,7 +152,7 @@ def build_server(storage: StorageBackend, clones_root: Path) -> MCPServer:
         Use during live cross-questioning. step_ref names what is being discussed, e.g.
         'user-login#Step 2' or 'app/auth.py:40'. Never overwrites earlier entries.
         """
-        return vault.save_revision_note(storage, space, folder, step_ref, question, answer)
+        return vault.save_revision_note(mode.storage(), space, folder, step_ref, question, answer)
 
     @server.tool()
     @_as_tool_errors
@@ -117,7 +163,7 @@ def build_server(storage: StorageBackend, clones_root: Path) -> MCPServer:
         space + folder: files in that folder. space + folder + filename: the file's text
         (Markdown or manifest.json). For notes, use folder=''.
         """
-        return vault.read_vault(storage, space, folder, filename)
+        return vault.read_vault(mode.storage(), space, folder, filename)
 
     @server.tool()
     @_as_tool_errors
@@ -133,7 +179,7 @@ def build_server(storage: StorageBackend, clones_root: Path) -> MCPServer:
         error, fix the Mermaid and call again.
         """
         return knowledge.render_diagram_png(
-            storage, space, folder, name, mermaid_code, diagram_type
+            mode.storage(), space, folder, name, mermaid_code, diagram_type
         )
 
     @server.tool()
@@ -147,7 +193,9 @@ def build_server(storage: StorageBackend, clones_root: Path) -> MCPServer:
         and a copy is saved as resume.pdf). Then follow the contract: ask before saving
         resume_parsed.md, project_recall_map.md, grill_questions.md or practice Q&A.
         """
-        return knowledge.ingest_resume(storage, name, resume_text_or_pdf_path)
+        return knowledge.ingest_resume(
+            mode.storage(), name, resume_text_or_pdf_path, allow_pdf_path=mode.allow_pdf_path
+        )
 
     return server
 

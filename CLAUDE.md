@@ -22,6 +22,7 @@ uv run pytest -m network                               # opt-in: tests needing i
 uv run ruff check . && uv run ruff format --check .    # lint / format
 uv run python -m reporecall.cli mcp                    # stdio MCP server
 uv run python -m reporecall.cli ui                     # viewer on :8765 (serves ui/dist)
+uv run python -m reporecall.cli serve                  # hosted MCP (needs SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY)
 cd ui && npm run build                                 # typecheck (tsc 7) + build UI
 cd ui && npm test                                      # vitest (pure helpers in src/lib)
 cd ui && npm run dev                                   # :5173, proxies /api to :8765
@@ -37,7 +38,10 @@ LLM API.
   as `(space, folder, relative path)`. Spaces are fixed: `projects`, `resume`,
   `handbooks`, `notes` (flat, folder `""`). `paths.py` validates every
   coordinate. `LocalStorageBackend` uses `~/.repo-vault` or
-  `$REPORECALL_VAULT_DIR`; a Supabase backend arrives in Phase 4.
+  `$REPORECALL_VAULT_DIR`. `SupabaseStorageBackend(gateway, user_id)` (Phase 4) maps
+  folders, documents, `revision_notes` rows and the `vault-assets` bucket. The service
+  key bypasses RLS, so it adds `user_id` to every query itself. Cross-questions go
+  through `append_revision_note` (`storage/revision.py` is the shared format).
 - `harness/`: `cloner.py` (depth-1 clone or fetch, then
   `git diff --no-renames last_sha..HEAD` for incremental re-syncs),
   `python_parser.py` (`ast`), `js_parser.py` (regex over comment- and
@@ -73,6 +77,15 @@ LLM API.
   events bump per-file `ticks`, which make the open document refetch. Pure logic
   (routing, labels, "Just Added" tracking, `protectDunders`) lives in `src/lib/vault.ts`
   with tests.
+- `remote.py` (Phase 4): `create_remote_app(gateway, public_url=)` is the hosted
+  server. It uses the SDK's bearer auth with `SupabaseTokenVerifier` (SHA-256 of `rr_` tokens
+  in `mcp_tokens`). Tools get the user's storage from `get_access_token()`.
+  `mcp_server.ServerMode` switches between local mode (clone cache, PDF paths) and cloud mode
+  (an ephemeral clone, `get_code_slice` from raw GitHub, text-only resumes, public repos only).
+- `ui/src/data/`: a `DataSource` interface. `local.ts` uses the FastAPI API and SSE;
+  `cloud.ts` uses supabase-js through RLS and Realtime. Cloud mode turns on when the build
+  has `VITE_SUPABASE_URL`. `lib/parsing.ts` ports `web/parsing.py`; keep the two equal through
+  `tests/fixtures/parsing/` (regenerate with `REPORECALL_UPDATE_FIXTURES=1`).
 - The clone cache `<vault>/.clones/<repo>` is local working state, not vault
   content. `get_code_slice` reads only from it.
 

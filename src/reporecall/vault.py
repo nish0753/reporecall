@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from importlib.resources import files as package_files
@@ -16,6 +18,7 @@ from reporecall.harness.cloner import (
     RepoRef,
     detect_default_branch,
     parse_github_url,
+    remote_head_sha,
     sync_repo,
 )
 from reporecall.harness.models import MANIFEST_SCHEMA_VERSION, Manifest
@@ -31,8 +34,8 @@ from reporecall.storage.paths import (
     validate_rel_path,
     validate_space,
 )
+from reporecall.storage.revision import CROSS_QUESTIONS_FILE, RevisionNote
 
-CROSS_QUESTIONS_FILE = "04_cross_questions.md"
 MAX_SLICE_LINES = 400
 NOTE_FILENAME_RE = re.compile(r"^(?P<date>\d{4}-\d{2}-\d{2})_[a-z0-9][a-z0-9-]*\.md$")
 TEXT_SUFFIXES = (".md", ".json", ".txt")
@@ -150,6 +153,33 @@ def ingest_repo(
     return result.render(storage.list_files("projects", result.folder))
 
 
+def ingest_ref_ephemeral(
+    storage: StorageBackend, ref: RepoRef, branch: str | None = None
+) -> IngestResult:
+    """Cloud ingest: no clone cache. Skip if the remote head is unchanged, otherwise
+    clone into a temporary directory, parse, save the manifest and delete the clone.
+    Public repos only: no token is ever used here.
+    """
+    branch = branch or detect_default_branch(ref)
+    folder = resolve_project_folder(storage, ref)
+    previous = _load_manifest(storage, folder)
+    if (
+        previous is not None
+        and previous.branch == branch
+        and remote_head_sha(ref, branch) == previous.last_commit_sha
+    ):
+        return IngestResult(folder, previous, "unchanged", [])
+    with tempfile.TemporaryDirectory(prefix="reporecall-") as tmp:
+        return ingest_ref(storage, Path(tmp), ref, branch)
+
+
+def ingest_repo_ephemeral(
+    storage: StorageBackend, github_url: str, branch: str | None = None
+) -> str:
+    result = ingest_ref_ephemeral(storage, parse_github_url(github_url), branch or None)
+    return result.render(storage.list_files("projects", result.folder))
+
+
 def validate_note_filename(filename: str) -> str:
     """Notes are `YYYY-MM-DD_<slug>.md` so they sort by date in the viewer."""
     m = NOTE_FILENAME_RE.match(filename)
@@ -229,14 +259,23 @@ def read_code_lines(
         raise InvalidPathError(f"{file_path!r} escapes the repository.")
     if not target.is_file():
         raise NotFoundError(f"No such file in {repo}: {file_path}")
+    _check_range(start_line, end_line)
+
+    return slice_lines(target.read_text("utf-8", errors="replace"), rel, start_line, end_line)
+
+
+def _check_range(start_line: int, end_line: int) -> None:
     if start_line < 1 or end_line < start_line:
         raise InvalidPathError("Line range must satisfy 1 <= start_line <= end_line.")
     if end_line - start_line + 1 > MAX_SLICE_LINES:
         raise InvalidPathError(f"At most {MAX_SLICE_LINES} lines per slice; narrow the range.")
 
-    lines = target.read_text("utf-8", errors="replace").splitlines()
+
+def slice_lines(text: str, rel: str, start_line: int, end_line: int) -> CodeLines:
+    _check_range(start_line, end_line)
+    lines = text.splitlines()
     if start_line > len(lines):
-        raise InvalidPathError(f"{file_path} has only {len(lines)} lines.")
+        raise InvalidPathError(f"{rel} has only {len(lines)} lines.")
     end = min(end_line, len(lines))
     return CodeLines(rel, start_line, end, len(lines), lines[start_line - 1 : end])
 
@@ -244,7 +283,34 @@ def read_code_lines(
 def get_code_slice(
     clones_root: Path, repo: str, file_path: str, start_line: int, end_line: int
 ) -> str:
-    code = read_code_lines(clones_root, repo, file_path, start_line, end_line)
+    return format_code_lines(read_code_lines(clones_root, repo, file_path, start_line, end_line))
+
+
+SourceFetcher = Callable[[RepoRef, str, str], str]
+"""(repo, commit sha, repo-relative path) -> file text. Raises NotFoundError if absent."""
+
+
+def get_code_slice_remote(
+    storage: StorageBackend,
+    fetch: SourceFetcher,
+    repo: str,
+    file_path: str,
+    start_line: int,
+    end_line: int,
+) -> str:
+    """Cloud get_code_slice: read one file at the manifest's commit, without a clone."""
+    repo = validate_folder("projects", repo)
+    rel = _validate_source_path(file_path)
+    _check_range(start_line, end_line)
+    manifest = _load_manifest(storage, repo)
+    if manifest is None:
+        raise NotFoundError(f"No manifest for {repo!r}. Run ingest_repo first.")
+    ref = parse_github_url(manifest.repo_url)
+    text = fetch(ref, manifest.last_commit_sha, rel)
+    return format_code_lines(slice_lines(text, rel, start_line, end_line))
+
+
+def format_code_lines(code: CodeLines) -> str:
     width = len(str(code.end))
     body = "\n".join(
         f"{n:>{width}} | {text}" for n, text in enumerate(code.lines, start=code.start)
@@ -266,12 +332,8 @@ def save_revision_note(
         raise InvalidPathError("Both question and answer are required.")
     timestamp = now_iso()
     ref = " ".join(step_ref.split()) or "General"
-    entry = (
-        f"## [{timestamp}] {ref}\n\n**Q:** {question.strip()}\n\n**A:** {answer.strip()}\n\n---\n\n"
-    )
-    if not storage.exists(space, folder, CROSS_QUESTIONS_FILE):
-        entry = f"# Cross-Questions: {folder}\n\n" + entry
-    storage.append_file(space, folder, CROSS_QUESTIONS_FILE, entry)
+    note = RevisionNote(timestamp, ref, question.strip(), answer.strip())
+    storage.append_revision_note(space, folder, note)
     return f"Appended Q&A to {space}/{folder}/{CROSS_QUESTIONS_FILE} at {timestamp}."
 
 

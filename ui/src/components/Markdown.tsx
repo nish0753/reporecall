@@ -1,7 +1,8 @@
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useDocContext } from "../lib/context";
-import { assetUrl, parseCodeRef, protectDunders, resolveRelative } from "../lib/vault";
+import { useAssetUrl } from "../hooks/useAssetUrl";
+import { parseCodeRef, protectDunders, resolveRelative } from "../lib/vault";
 import { CodePill } from "./CodePill";
 import { Diagram } from "./Diagram";
 
@@ -26,13 +27,7 @@ export function Markdown({
     img: ({ src, alt }) => {
       const rel = typeof src === "string" ? resolveRelative(ctx.path, src) : null;
       if (!rel) return <img src={typeof src === "string" ? src : undefined} alt={alt ?? ""} />;
-      return (
-        <Diagram
-          src={assetUrl(ctx.space, ctx.folder, rel)}
-          downloadHref={assetUrl(ctx.space, ctx.folder, rel, true)}
-          alt={alt ?? ""}
-        />
-      );
+      return <VaultImage rel={rel} alt={alt ?? ""} />;
     },
     code: ({ className: cls, children, ...rest }) => {
       const text = String(children ?? "");
@@ -87,4 +82,13 @@ export function Markdown({
       </ReactMarkdown>
     </div>
   );
+}
+
+/** A vault image (diagram): resolves its URLs through the data source, then renders. */
+function VaultImage({ rel, alt }: { rel: string; alt: string }) {
+  const ctx = useDocContext();
+  const src = useAssetUrl(ctx.space, ctx.folder, rel);
+  const downloadHref = useAssetUrl(ctx.space, ctx.folder, rel, true);
+  if (!src) return <span className="my-4 block h-40 animate-pulse rounded-lg bg-subtle" aria-label={alt} />;
+  return <Diagram src={src} downloadHref={downloadHref ?? src} alt={alt} />;
 }

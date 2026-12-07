@@ -13,7 +13,7 @@
 | PDF                | `pypdf`                                            | Resume text extraction                                      |
 | Web API (Phase 3)  | FastAPI + `watchdog` + SSE                         | Vault viewer API and live events                            |
 | UI (Phase 3)       | React + Vite + Tailwind CSS                        | Vault viewer                                                |
-| Cloud (Phase 4)    | Supabase (Postgres, Auth, Storage, Realtime)       | Multi-user storage, auth and realtime                       |
+| Cloud (Phase 4)    | Supabase (Postgres, Auth, Storage, Realtime); `httpx` to PostgREST/Storage REST; `@supabase/supabase-js` in the UI | Multi-user storage, auth and realtime |
 | Hosting (Phase 4)  | Vercel (UI), Render or HF Spaces (remote MCP, Docker) | Free-tier deployment                                     |
 
 ## System Boundaries
@@ -41,6 +41,27 @@
   them out to SSE clients. The CLI is `reporecall ui`.
 - `ui/` is the React frontend. It never writes; all data comes from the API.
 - `supabase/` (Phase 4) holds SQL migrations.
+- Phase 4 additions:
+  - `storage/supabase_gateway.py`: a small `SupabaseGateway` protocol (select,
+    upsert, insert, delete on a table; upload, download, list, remove in a
+    bucket) and its `httpx` implementation over PostgREST and Storage REST,
+    authenticated with the service-role key. Tests use an in-memory fake
+    gateway.
+  - `storage/supabase.py`: `SupabaseStorageBackend(gateway, user_id)`, which
+    implements `StorageBackend` on top of the gateway. It passes the same
+    contract tests as `LocalStorageBackend`.
+  - `remote.py`: the remote MCP app. A `TokenVerifier` hashes the bearer
+    token, looks it up in `mcp_tokens` and returns `AccessToken(subject=user_id)`.
+    The tools resolve the storage backend for each call from
+    `get_access_token()`, so `mcp_server.build_server` takes a storage
+    provider rather than a fixed backend. CLI: `reporecall serve`.
+  - `ui/src/data/`: the UI's data sources. `local.ts` uses the FastAPI `/api`
+    and SSE; `supabase.ts` uses supabase-js queries through RLS, signed asset
+    URLs and Realtime. The mode is chosen at build time: when
+    `VITE_SUPABASE_URL` is set, the UI runs in cloud mode.
+  - `ui/src/lib/parsing.ts`: a TypeScript port of `web/parsing.py` for cloud
+    mode. Shared fixtures (`tests/fixtures/parsing/*.md` with the expected
+    JSON produced by the Python parser) keep the two implementations equal.
 
 ## Storage Model
 
@@ -51,7 +72,20 @@
   `diagrams/hld.png`).
   - Local: `~/.repo-vault/`, or the directory in `REPORECALL_VAULT_DIR`.
   - Cloud (Phase 4): Supabase tables `folders`, `documents` and
-    `revision_notes`, plus the private bucket `vault-assets`.
+    `revision_notes`, plus the private bucket `vault-assets`. Every row
+    carries `user_id`.
+    - `folders`: one row per `(user_id, space, name)`. The flat `notes` space
+      uses a single folder row with `name = ''`. A project's manifest is stored
+      in `manifest_json`, and `repo_url` / `last_commit_sha` are copied from it.
+    - `documents`: Markdown files, one row per `(folder_id, filename)`. The
+      filename is the relative path and may contain subfolders
+      (`02_workflows/login.md`).
+    - `revision_notes`: one row per cross-question exchange. The backend renders
+      `04_cross_questions.md` from these rows in the same
+      `## [<UTC ISO>] <step_ref>` format, so `read_vault` and the parsers see the
+      same document as locally. An append inserts one row, which makes it atomic.
+    - `vault-assets`: binary files at `{user_id}/{space}/{folder or _}/{path}`
+      (`diagrams/hld.png`). The UI reads them through signed URLs.
 - **Manifest**: `projects/<repo>/manifest.json`, read and written through
   `get_manifest` / `save_manifest`. It holds the repo URL, branch,
   `last_commit_sha`, entry points, and per-file symbols, imports and calls.
@@ -66,6 +100,18 @@
   `Authorization: Bearer <token>`. The server looks up the token's hash in
   `mcp_tokens`, resolves `user_id`, and binds `SupabaseStorageBackend(user_id)`.
   Every table has RLS `user_id = auth.uid()`.
+  - The UI signs in with Supabase email auth and reads through RLS with the anon
+    key. On `folders`, `documents` and `revision_notes`, users have SELECT
+    only. Writes come only from the MCP server, which keeps the viewer
+    read-only.
+  - `mcp_tokens`: users can SELECT, INSERT and DELETE their own rows. The UI
+    creates a token as 32 random bytes with the prefix `rr_`, stores only its
+    SHA-256 hex, and shows the token once.
+  - The MCP server uses the service-role key, which bypasses RLS. That is why
+    `SupabaseStorageBackend` adds `user_id` to every query and every bucket
+    path itself.
+  - Storage policies allow SELECT on `vault-assets` objects only when the first
+    path segment equals `auth.uid()`.
 
 ## Security and Data Handling
 
@@ -96,6 +142,16 @@
   directory, analyses the repo, writes notes and the manifest, then deletes
   the clone. Code refs in the cloud UI are GitHub links pinned to
   `last_commit_sha`, with no inline snippets.
+  - Every cloud ingest is a full parse. If `ls-remote` shows that the head
+    still equals `last_commit_sha`, the server skips the clone.
+  - The remote `get_code_slice` still lets the client check each `file:line`.
+    It reads the one file at `last_commit_sha` from
+    `raw.githubusercontent.com` (no clone), using the same path validation.
+- The cloud accepts public GitHub repos only. A server-wide `GITHUB_TOKEN` would
+  let every user read the repos that token can see, so the remote server
+  ignores it. Private repos remain a local feature.
+- `SUPABASE_SERVICE_ROLE_KEY` lives only in the MCP container's environment.
+  The UI gets only `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
 
 ## Invariants
 
@@ -113,4 +169,9 @@
    any message returned to the client.
 7. No vault content goes to a third-party service unless the user opted in
    (currently only the Kroki fallback).
-8. The viewer is read-only. Only MCP tools write to the vault.
+8. The viewer is read-only. Only MCP tools write to the vault. In the cloud,
+   RLS enforces this: users have SELECT only on vault tables.
+9. `SupabaseStorageBackend` scopes every query and bucket path to its
+   `user_id`. No code path reads vault data without that scope.
+10. `web/parsing.py` and `ui/src/lib/parsing.ts` produce the same output for
+    the shared fixtures.

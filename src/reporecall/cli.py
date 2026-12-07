@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import threading
 import webbrowser
@@ -50,6 +51,11 @@ def main(argv: list[str] | None = None) -> None:
     ui.add_argument("--host", default="127.0.0.1", help="Bind address (default: localhost only)")
     ui.add_argument("--port", type=int, default=DEFAULT_UI_PORT)
     ui.add_argument("--no-open", action="store_true", help="Don't open a browser tab")
+    serve = sub.add_parser(
+        "serve", help="Run the hosted multi-user MCP server (streamable HTTP + Supabase)"
+    )
+    serve.add_argument("--host", default="0.0.0.0")
+    serve.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")))
     args = parser.parse_args(argv)
 
     if args.command == "mcp":
@@ -58,6 +64,10 @@ def main(argv: list[str] | None = None) -> None:
         run_stdio()
     elif args.command == "ui":
         _run_ui(args.host, args.port, open_browser=not args.no_open)
+    elif args.command == "serve":
+        from reporecall.remote import run_remote
+
+        run_remote(args.host, args.port)
 
 
 if __name__ == "__main__":

@@ -1,16 +1,18 @@
 import { Inbox } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fetchTree, type FolderNode, type Tree, type VaultEvent } from "./api";
+import type { FolderNode, Tree, VaultEvent } from "./api";
 import { DocPane } from "./components/DocPane";
 import { ReviseView, revisePlan } from "./components/ReviseView";
 import { Sidebar } from "./components/Sidebar";
-import { TopBar } from "./components/TopBar";
+import { TopBar, type AccountProps } from "./components/TopBar";
+import { useData } from "./data/source";
 import { useVaultEvents } from "./hooks/useVaultEvents";
 import { fromHash, selectionKey, toHash, visibleFiles, type Selection } from "./lib/vault";
 
 const TREE_REFRESH_DEBOUNCE_MS = 120;
 
-export default function App() {
+export default function App({ account }: { account?: AccountProps }) {
+  const data = useData();
   const [tree, setTree] = useState<Tree | null>(null);
   const [treeError, setTreeError] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection | null>(() => fromHash(window.location.hash));
@@ -20,13 +22,14 @@ export default function App() {
   const treeTimer = useRef<number | undefined>(undefined);
 
   const loadTree = useCallback(() => {
-    fetchTree()
+    data
+      .fetchTree()
       .then((t) => {
         setTree(t);
         setTreeError(null);
       })
       .catch((e: Error) => setTreeError(e.message));
-  }, []);
+  }, [data]);
 
   useEffect(loadTree, [loadTree]);
 
@@ -37,9 +40,10 @@ export default function App() {
   }, []);
 
   const status = useVaultEvents((event: VaultEvent) => {
-    if (!event.space || event.filename === undefined) return;
-    const key = selectionKey(event.space, event.folder ?? "", event.filename);
-    setTicks((t) => ({ ...t, [key]: (t[key] ?? 0) + 1 }));
+    if (event.space && event.filename !== undefined) {
+      const key = selectionKey(event.space, event.folder ?? "", event.filename);
+      setTicks((t) => ({ ...t, [key]: (t[key] ?? 0) + 1 }));
+    }
     window.clearTimeout(treeTimer.current);
     treeTimer.current = window.setTimeout(loadTree, TREE_REFRESH_DEBOUNCE_MS);
   });
@@ -91,6 +95,8 @@ export default function App() {
         revise={reviseOn}
         canRevise={canRevise}
         onToggleRevise={() => setRevise((r) => !r)}
+        mode={data.mode}
+        account={account}
       />
       <div className="flex min-h-0 flex-1">
         <Sidebar tree={tree} selection={selection} onSelect={navigate} />
@@ -98,7 +104,7 @@ export default function App() {
           <div className={`mx-auto px-8 py-8 ${isPdf && !reviseOn ? "h-full max-w-5xl" : "max-w-3xl"}`}>
             {treeError && (
               <p className="mb-4 rounded-lg border border-danger/30 bg-danger/5 p-3 text-sm text-danger">
-                Can't reach the viewer API: {treeError}
+                {data.mode === "cloud" ? "Can't load your vault" : "Can't reach the viewer API"}: {treeError}
               </p>
             )}
             {reviseOn && selection && folderNode ? (

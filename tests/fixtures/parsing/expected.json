@@ -1,0 +1,163 @@
+{
+  "02_workflows/fetch-user.md": {
+    "kind": "workflow",
+    "workflow": {
+      "title": "Fetch user",
+      "summary": "The `GET /users/{user_id}` route reads from an in-memory `UserService`.",
+      "steps": [
+        {
+          "number": 1,
+          "title": "Route matches",
+          "body": "FastAPI dispatches to `get_user`.",
+          "code_refs": [
+            {
+              "path": "app/main.py",
+              "start": 8,
+              "end": 8,
+              "raw": "app/main.py:8"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "title": "Service lookup",
+          "body": "`UserService.fetch` delegates to `_lookup`.",
+          "code_refs": [
+            {
+              "path": "app/service.py",
+              "start": 5,
+              "end": 6,
+              "raw": "app/service.py:5-6"
+            },
+            {
+              "path": "app/service.py",
+              "start": 12,
+              "end": 13,
+              "raw": "app/service.py:12 - 13"
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "title": "Response",
+          "body": "Returns `{}` when missing; `__init__` sets up the dict.",
+          "code_refs": [
+            {
+              "path": "app/service.py",
+              "start": 2,
+              "end": 2,
+              "raw": "app/service.py:2"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "02_workflows/crlf.md": {
+    "kind": "workflow",
+    "workflow": {
+      "title": "CRLF",
+      "summary": "",
+      "steps": [
+        {
+          "number": 1,
+          "title": "One",
+          "body": "Body line",
+          "code_refs": [
+            {
+              "path": "a.py",
+              "start": 1,
+              "end": 1,
+              "raw": "a.py:1"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "title": "Two",
+          "body": "No code here.",
+          "code_refs": []
+        }
+      ]
+    }
+  },
+  "02_workflows/empty.md": {
+    "kind": "workflow",
+    "workflow": {
+      "title": "",
+      "summary": "Just prose, no headings at all.\n\n- a list",
+      "steps": []
+    }
+  },
+  "03_interview_qa.md": {
+    "kind": "interview_qa",
+    "qa": [
+      {
+        "title": "Architecture",
+        "items": [
+          {
+            "question": "Why FastAPI?",
+            "answer": "Async-first and typed. See `app/main.py:4`."
+          },
+          {
+            "question": "How is state stored?",
+            "answer": "An in-memory dict (`app/service.py:3`)."
+          }
+        ]
+      },
+      {
+        "title": "Scaling",
+        "items": [
+          {
+            "question": "What breaks at 10x?",
+            "answer": "The dict: it isn't shared across workers.\n\n**Follow-up:** use Postgres."
+          }
+        ]
+      }
+    ]
+  },
+  "grill_questions.md": {
+    "kind": "interview_qa",
+    "qa": [
+      {
+        "title": "Questions",
+        "items": [
+          {
+            "question": "Tell me about the metric \"40% faster\".",
+            "answer": "**Why they ask:** to test the claim.\n**Strong answer covers:** baseline, method."
+          },
+          {
+            "question": "What would you change?",
+            "answer": "Nothing yet."
+          }
+        ]
+      }
+    ]
+  },
+  "04_cross_questions.md": {
+    "kind": "cross_questions",
+    "entries": [
+      {
+        "timestamp": "2026-12-07T10:00:00Z",
+        "step_ref": "fetch-user#Step 2",
+        "question": "Why an in-memory dict?",
+        "answer": "Demo only; swap for Postgres."
+      },
+      {
+        "timestamp": "2026-12-07T10:05:00Z",
+        "step_ref": "General",
+        "question": "Multi-line\nquestion?",
+        "answer": "First line.\n\nSecond paragraph with `code:1`."
+      },
+      {
+        "timestamp": "2026-12-07T10:09:00Z",
+        "step_ref": "malformed",
+        "question": "",
+        "answer": "Just text without markers."
+      }
+    ]
+  },
+  "00_cheatsheet.md": {
+    "kind": "markdown"
+  }
+}

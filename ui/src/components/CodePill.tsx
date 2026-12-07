@@ -1,14 +1,19 @@
 import { Code2, ExternalLink, Loader2, X } from "lucide-react";
 import { useState } from "react";
-import { fetchCode, type CodeRef, type CodeSnippet } from "../api";
+import type { CodeRef, CodeSnippet } from "../api";
+import { useData } from "../data/source";
 import { useDocContext } from "../lib/context";
 import { githubUrl } from "../lib/vault";
 
 const CONTEXT_LINES = 3;
 
-/** A clickable `path:line` reference. Click to expand the exact source from the local clone. */
+/**
+ * A clickable `path:line` reference. Locally it expands the exact source from the clone; in the
+ * cloud (no clone is kept) it links straight to the line on GitHub at the ingested commit.
+ */
 export function CodePill({ refInfo }: { refInfo: CodeRef }) {
   const ctx = useDocContext();
+  const data = useData();
   const [open, setOpen] = useState(false);
   const [snippet, setSnippet] = useState<CodeSnippet | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -21,7 +26,8 @@ export function CodePill({ refInfo }: { refInfo: CodeRef }) {
     if (next && !snippet && ctx.hasClone) {
       setLoading(true);
       setError(null);
-      fetchCode(
+      data
+        .fetchCode(
         ctx.folder,
         refInfo.path,
         Math.max(1, refInfo.start - CONTEXT_LINES),
@@ -32,6 +38,22 @@ export function CodePill({ refInfo }: { refInfo: CodeRef }) {
         .finally(() => setLoading(false));
     }
   };
+
+  if (!ctx.hasClone && gh) {
+    return (
+      <a
+        href={gh}
+        target="_blank"
+        rel="noreferrer"
+        title="Open on GitHub"
+        className="inline-flex items-center gap-1 rounded border border-line bg-subtle px-1.5 py-0.5 align-baseline font-mono text-[12px] leading-none text-ink no-underline transition-colors hover:border-accent hover:text-accent"
+      >
+        <Code2 className="h-3 w-3" />
+        {refInfo.raw}
+        <ExternalLink className="h-3 w-3" />
+      </a>
+    );
+  }
 
   return (
     <span className="inline">

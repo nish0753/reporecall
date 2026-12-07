@@ -6,8 +6,14 @@ grounded interview-revision notes (cheatsheet, architecture, step-by-step
 workflows with real `file:line` references, Q&A) into a local vault at
 `~/.repo-vault/`. The server never calls an LLM. Your client is the LLM.
 
-**Status:** Phases 1–3 (local vault, GitHub AST harness, stdio MCP server, Mermaid → PNG
-diagrams, resume ingestion, live vault viewer).
+**Status:** Phases 1–4 are built:
+- local vault, GitHub AST harness and stdio MCP server;
+- Mermaid → PNG diagrams and resume ingestion;
+- a live vault viewer;
+- a multi-user cloud mode on Supabase, with a remote MCP server and per-user tokens.
+
+Phase 4 has offline tests only; it hasn't run against a live deployment yet. See
+[docs/deployment.md](docs/deployment.md).
 
 ## Setup
 
@@ -95,6 +101,24 @@ print(vault.save_revision_note(LocalStorageBackend(), 'projects', '<repo-folder>
 
 UI development with hot reload: run `reporecall ui --no-open` (API on :8765), then
 `cd ui && npm run dev` (http://localhost:5173, which proxies `/api`). UI tests: `cd ui && npm test`.
+
+## Cloud mode (Phase 4)
+
+Run the hosted server with `reporecall serve` (or the `Dockerfile`). It speaks streamable
+HTTP at `/mcp`, needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, and lets each user in
+with their own `Authorization: Bearer rr_...` token. The same `ui/`, built with
+`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` and `VITE_REPORECALL_MCP_URL`, adds email sign-in,
+Supabase Realtime and a **Connect AI** dialog for creating tokens and copying client configs.
+
+The cloud differs from the local server in four ways:
+- it accepts public repos only;
+- it keeps no clone: each ingest clones into a temporary directory that is deleted afterwards;
+- `get_code_slice` reads the file from GitHub at the ingested commit;
+- resumes are text only.
+
+Resumes are never uploaded to RepoRecall. You share the resume with your AI client, and notes
+are saved only when you agree. For the free-tier setup on Supabase, Hugging Face Spaces or
+Render, and Vercel, see [docs/deployment.md](docs/deployment.md).
 
 ## Tools
 

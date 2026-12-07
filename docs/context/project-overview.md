@@ -79,7 +79,10 @@ user can revise in 5–10 minutes before an interview without needing an LLM.
 ### Out of Scope
 
 - Any LLM calls inside the backend
-- Private GitHub repos (no token handling is specified; see Open Questions)
+- Private GitHub repos in the cloud (supported locally through `GITHUB_TOKEN`)
+- Resume uploads in the web UI (resumes come from the user's AI client, with
+  consent)
+- OAuth for web-chat MCP clients (an open question in `progress-tracker.md`)
 - Editing vault content from the web UI (the UI is read-only in Phases 1–3)
 
 ## Success Criteria

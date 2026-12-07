@@ -2,7 +2,8 @@ import { ChevronDown, Download, ExternalLink, Eye, Sparkles } from "lucide-react
 import { useEffect, useRef, useState } from "react";
 import type { CrossQuestion, QASection, Space, Workflow } from "../api";
 import { useNow } from "../hooks/useNow";
-import { assetUrl, entryKey, isJustAdded, trackNewEntries } from "../lib/vault";
+import { useAssetUrl } from "../hooks/useAssetUrl";
+import { entryKey, isJustAdded, trackNewEntries } from "../lib/vault";
 import { CodePill } from "./CodePill";
 import { Markdown } from "./Markdown";
 
@@ -165,7 +166,8 @@ export function CrossQuestionsView({ entries, docKey }: { entries: CrossQuestion
 // -- resume.pdf ------------------------------------------------------------
 
 export function PdfView({ space, folder, path }: { space: Space; folder: string; path: string }) {
-  const url = assetUrl(space, folder, path);
+  const url = useAssetUrl(space, folder, path) ?? undefined;
+  const downloadUrl = useAssetUrl(space, folder, path, true) ?? undefined;
   return (
     <div className="flex h-full flex-col">
       <div className="mb-3 flex items-center justify-between">
@@ -174,7 +176,7 @@ export function PdfView({ space, folder, path }: { space: Space; folder: string;
           <a href={url} target="_blank" rel="noreferrer" className={buttonClass}>
             <ExternalLink className="h-4 w-4" /> Open in new tab
           </a>
-          <a href={assetUrl(space, folder, path, true)} className={buttonClass}>
+          <a href={downloadUrl} className={buttonClass}>
             <Download className="h-4 w-4" /> Download
           </a>
         </div>

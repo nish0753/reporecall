@@ -31,9 +31,7 @@ from reporecall.storage.paths import (
 from reporecall.vault import read_code_lines
 from reporecall.web.parsing import (
     doc_kind,
-    parse_cross_questions,
-    parse_interview_qa,
-    parse_workflow,
+    parse_document,
 )
 from reporecall.web.watcher import VaultEventHub
 
@@ -85,21 +83,8 @@ def read_document(
     if not path.endswith(TEXT_SUFFIXES):
         raise InvalidPathError(f"{path} is not a text document; use the assets endpoint.")
     content = storage.read_file(space, folder, path)
-    kind = doc_kind(path)
-    doc: dict[str, Any] = {
-        "space": space,
-        "folder": folder,
-        "path": path,
-        "kind": kind,
-        "content": content,
-    }
-    if parse:
-        if kind == "workflow":
-            doc["workflow"] = parse_workflow(content).model_dump()
-        elif kind == "interview_qa":
-            doc["qa"] = [s.model_dump() for s in parse_interview_qa(content)]
-        elif kind == "cross_questions":
-            doc["entries"] = [e.model_dump() for e in parse_cross_questions(content)]
+    doc: dict[str, Any] = {"space": space, "folder": folder, "path": path, "content": content}
+    doc.update(parse_document(path, content) if parse else {"kind": doc_kind(path)})
     return doc
 
 

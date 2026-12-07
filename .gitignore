@@ -1,0 +1,20 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
+
+# Node (Phase 3 UI)
+node_modules/
+
+# Environment / secrets
+.env
+.env.*
+
+# OS / editor
+.DS_Store

@@ -1,0 +1,72 @@
+# Code Standards
+
+## Commands
+
+| Task          | Command                                                          |
+| ------------- | ---------------------------------------------------------------- |
+| Install       | `uv sync`                                                        |
+| Run locally   | `uv run reporecall mcp` (stdio MCP server)                       |
+| Test (all)    | `uv run pytest`                                                  |
+| Test (one)    | `uv run pytest tests/test_e2e.py::test_full_chain -q`            |
+| Lint / format | `uv run ruff check . && uv run ruff format --check .`            |
+| Build         | none (Phase 3 UI: `cd ui && npm run build`)                      |
+
+## General
+
+- Keep modules small and single-purpose; one concern per file.
+- Keep tool logic in `vault.py` as plain functions. `mcp_server.py` stays a thin
+  adapter.
+- Fix root causes; don't stack workarounds.
+
+## Python
+
+- Python 3.11+, with full type hints on every function. Use `from __future__
+  import annotations`.
+- Model structured data (manifest, symbols) with Pydantic. Use plain dicts only
+  at serialization edges.
+- Raise domain errors (`VaultError` and its subclasses, `HarnessError`). Don't
+  return error strings.
+- Use `pathlib.Path`, not `os.path`.
+
+## MCP Server
+
+- Write every tool docstring for the LLM client: what the tool does, when to use
+  it, and what it returns.
+- `mcp_server.py` converts domain errors to `ToolError` with a clear,
+  actionable message.
+- Keep tool outputs compact. Truncate large maps and say how to get the full
+  data (for example, read `manifest.json` with `read_vault`).
+
+## Interfaces (API / CLI / jobs)
+
+- Validate space, folder and path through `storage/paths.py` before any I/O.
+- Accept only GitHub URLs at the `ingest_repo` boundary. Tests use local repos
+  through the harness API, not the tool.
+- Return consistent shapes. Tools return Markdown or JSON-serializable dicts.
+
+## Data and Storage
+
+- Only `StorageBackend` implementations touch vault storage.
+- Text is UTF-8. Timestamps are UTC ISO-8601 with a `Z` suffix.
+- `manifest.json` carries `schema_version`. Bump it when the shape changes.
+
+## Testing
+
+- Every unit ships with pytest tests that run offline.
+- Tests use `tmp_path` vaults (`LocalStorageBackend(root=...)`) and local git
+  repos built inside the test. They never use `~/.repo-vault` or the network.
+- Mark tests that need the network or `mmdc` with `@pytest.mark.network` /
+  `@pytest.mark.mmdc`. They are skipped by default.
+
+## Styling
+
+- Phase 3: use the tokens in `ui-context.md`; no hardcoded colors.
+
+## File Organization
+
+- `src/reporecall/storage/`: `StorageBackend` interface, implementations and
+  path validation
+- `src/reporecall/harness/`: cloning, parsing, manifest models, diagrams
+- `src/reporecall/prompts/`: contracts returned to MCP clients
+- `tests/`: pytest suite; shared fixtures in `tests/conftest.py`
+- `docs/context/`: spec-driven context docs

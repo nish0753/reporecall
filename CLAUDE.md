@@ -1,0 +1,61 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Read first
+
+This project is spec-driven. Before implementing anything, read `docs/context/`
+(`project-overview.md`, `architecture.md`, `code-standards.md`,
+`progress-tracker.md`, and `ui-context.md` for UI work) and follow
+`docs/context/ai-workflow-rules.md`. After each completed unit, update
+`progress-tracker.md`. Phases run in order (1 → 4); check the tracker for the
+current phase.
+
+## Commands
+
+```bash
+uv sync                                                # install
+uv run pytest                                          # all tests (offline)
+uv run pytest tests/test_e2e.py::test_full_chain -q    # single test
+uv run pytest -m network                               # opt-in tests needing internet
+uv run ruff check . && uv run ruff format --check .    # lint / format
+uv run python -m reporecall.cli mcp                    # stdio MCP server
+```
+
+## Architecture in brief
+
+RepoRecall is an MCP server whose tools are deterministic. The connected client
+(Claude, Cursor and so on) is the only LLM, and the backend must never call an
+LLM API.
+
+- `storage/`: `StorageBackend` is the only gateway to vault content, addressed
+  as `(space, folder, relative path)`. Spaces are fixed: `projects`, `resume`,
+  `handbooks`, `notes` (flat, folder `""`). `paths.py` validates every
+  coordinate. `LocalStorageBackend` uses `~/.repo-vault` or
+  `$REPORECALL_VAULT_DIR`; a Supabase backend arrives in Phase 4.
+- `harness/`: `cloner.py` (depth-1 clone or fetch, then
+  `git diff --no-renames last_sha..HEAD` for incremental re-syncs),
+  `python_parser.py` (`ast`), `js_parser.py` (regex over comment- and
+  string-masked source), `parser.py` (walk, then a full or incremental manifest
+  and call-edge resolution), `summary.py` (compact symbol map for the client).
+  The harness never imports `storage/`.
+- `vault.py`: all tool logic as plain functions over a `StorageBackend`. Tests
+  call these directly.
+- `mcp_server.py`: thin adapter. `build_server(storage, clones_root)` registers
+  the tools and maps `VaultError`/`HarnessError` to `ToolError`. It uses the
+  `mcp` 2.x `MCPServer` (FastMCP was renamed in 2.x).
+- `prompts/vault_contract.md`: returned by `ingest_repo`. It defines the formats
+  the Phase 3 UI parses (`## Step N: <Title>`, `**Code:** \`path:line\``, and
+  cross-question entries `## [<UTC ISO>] <step_ref>`). Don't change these
+  formats casually.
+- The clone cache `<vault>/.clones/<repo>` is local working state, not vault
+  content. `get_code_slice` reads only from it.
+
+## Gotchas
+
+- The repo lives in `~/Desktop`, where macOS flags `.venv` `.pth` files as
+  hidden and Python skips them, so `import reporecall` can fail under `uv run`.
+  pytest sets `pythonpath`; for ad-hoc runs, set `PYTHONPATH=src`.
+- Tests must stay offline. They build local git repos in `tmp_path` (see
+  `tests/conftest.py`) and call `vault.ingest_ref` with a `file://` `RepoRef`.
+  The `ingest_repo` tool itself accepts only GitHub URLs.

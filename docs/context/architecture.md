@@ -9,8 +9,8 @@
 | Models             | Pydantic 2                                         | Manifest schema and tool input validation                   |
 | Git                | GitPython (system `git`)                           | Shallow clone, fetch, incremental diff                      |
 | Parsing            | Python `ast`; regex for JS/TS                      | Symbols, entry points, imports, call edges                  |
-| Diagrams (Phase 2) | `mmdc` (mermaid-cli); Kroki as fallback            | Mermaid → PNG                                               |
-| PDF (Phase 2)      | `pypdf`                                            | Resume text extraction                                      |
+| Diagrams           | `mmdc` (mermaid-cli); opt-in Kroki fallback (`httpx`) | Mermaid → PNG                                          |
+| PDF                | `pypdf`                                            | Resume text extraction                                      |
 | Web API (Phase 3)  | FastAPI + `watchdog` + SSE                         | Vault viewer API and live events                            |
 | UI (Phase 3)       | React + Vite + Tailwind CSS                        | Vault viewer                                                |
 | Cloud (Phase 4)    | Supabase (Postgres, Auth, Storage, Realtime)       | Multi-user storage, auth and realtime                       |
@@ -24,12 +24,16 @@
   (`cloner.py`), source parsing and the manifest model (`parser.py`,
   `models.py`), and diagram rendering (Phase 2). It never writes to the vault
   itself; callers persist its results through `StorageBackend`.
+- `src/reporecall/knowledge.py` holds the Phase 2 tool logic (`render_diagram_png`,
+  `ingest_resume`) over a `StorageBackend`. `harness/diagrams.py` and
+  `harness/resume.py` do the deterministic rendering and extraction.
 - `src/reporecall/vault.py` holds tool logic as plain functions over a
   `StorageBackend`, independent of any transport. This is what tests call.
 - `src/reporecall/mcp_server.py` only wires MCP: it registers tools, turns domain
   errors into `ToolError`, and picks the transport.
 - `src/reporecall/prompts/` holds the contracts returned to the MCP client
-  (`vault_contract.md`, and the resume contract in Phase 2).
+  (`vault_contract.md`, `resume_contract.md`). Handbook and notes conventions
+  are in the server `INSTRUCTIONS` (`mcp_server.py`).
 - `src/reporecall/web_server.py` (Phase 3) is the read-only HTTP and SSE API over
   `StorageBackend`.
 - `ui/` (Phase 3) is the React frontend.
@@ -69,8 +73,15 @@
   repo's clone.
 - Resumes contain personal data. They stay in the user's vault, and nothing is
   sent to third parties except as noted below.
-- Diagram text goes to `kroki.io` only when `mmdc` is missing (Phase 2 fallback).
-  This is an accepted risk; see Open Questions.
+- `GITHUB_TOKEN` (optional) is passed to git only as env-scoped config
+  (`GIT_CONFIG_*` → `http.https://github.com/.extraheader`). It never appears
+  in clone URLs, argv, `.git/config`, `manifest.json` or logs, and it is
+  scrubbed from error messages. Git credential prompts are always disabled.
+- Diagram source leaves the machine only when `mmdc` is missing **and**
+  `REPORECALL_ALLOW_KROKI_FALLBACK=true`. Otherwise rendering fails with
+  install instructions.
+- `ingest_resume` reads local PDF paths. That's acceptable for the local stdio
+  server only; the Phase 4 remote server must disable path mode (text only).
 
 ## Invariants
 
@@ -84,3 +95,7 @@
    functions serve stdio, HTTP and tests.
 5. `harness/` modules don't import `storage/`. Persisting results is the
    caller's job.
+6. Secrets (`GITHUB_TOKEN`) are never written to the vault, the clone cache or
+   any message returned to the client.
+7. No vault content goes to a third-party service unless the user opted in
+   (currently only the Kroki fallback).

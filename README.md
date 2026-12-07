@@ -6,15 +6,22 @@ grounded interview-revision notes (cheatsheet, architecture, step-by-step
 workflows with real `file:line` references, Q&A) into a local vault at
 `~/.repo-vault/`. The server never calls an LLM. Your client is the LLM.
 
-**Status:** Phase 1 (local storage, GitHub AST harness, stdio MCP server).
+**Status:** Phases 1–2 (local vault, GitHub AST harness, stdio MCP server, Mermaid → PNG
+diagrams, resume ingestion).
 
 ## Setup
 
-Requires Python 3.11+, [`uv`](https://docs.astral.sh/uv/) and `git`.
+Requires Python 3.11+, [`uv`](https://docs.astral.sh/uv/) and `git`. Diagram rendering needs
+[mermaid-cli](https://github.com/mermaid-js/mermaid-cli) on the server's `PATH`:
+
+```bash
+npm install -g @mermaid-js/mermaid-cli   # provides `mmdc` (Node 18+)
+```
 
 ```bash
 uv sync
 uv run pytest          # offline test suite
+uv run pytest -m mmdc  # real Mermaid → PNG render (needs mmdc)
 ```
 
 ## Connect a client
@@ -47,10 +54,19 @@ claude mcp add reporecall -e PYTHONPATH=/absolute/path/to/RepoRecall/src -- \
   uv --directory /absolute/path/to/RepoRecall run python -m reporecall.cli mcp
 ```
 
-Optional: set `REPORECALL_VAULT_DIR` in `env` to use a vault directory other than
-`~/.repo-vault`.
+Optional settings for the server's `env`:
 
-Use an absolute `uv` path because GUI apps don't inherit your shell `PATH`.
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `REPORECALL_VAULT_DIR` | `~/.repo-vault` | Vault location |
+| `GITHUB_TOKEN` | unset | Ingest private repos. Sent to git only as an env-scoped header for `github.com`; never stored in the clone config, `manifest.json`, logs or errors |
+| `REPORECALL_ALLOW_KROKI_FALLBACK` | `false` | If `mmdc` is missing, render through Kroki. **This sends diagram source to a third party** |
+| `REPORECALL_KROKI_URL` | `https://kroki.io` | Use a self-hosted Kroki instead |
+| `REPORECALL_PUPPETEER_CONFIG` | unset | Puppeteer config passed to `mmdc -p` (e.g. `--no-sandbox` in Docker) |
+
+GUI apps don't inherit your shell `PATH`. Use an absolute `uv` path, and if `mmdc` was
+installed with nvm, add its directory to `env.PATH`, e.g.
+`"PATH": "/Users/you/.nvm/versions/node/v22.22.0/bin:/usr/bin:/bin"`.
 `PYTHONPATH` keeps the server importable even when macOS marks the venv's `.pth`
 files hidden (this happens in iCloud-synced folders such as `~/Desktop`), which
 makes Python skip them.
@@ -59,11 +75,13 @@ makes Python skip them.
 
 | Tool | Purpose |
 | --- | --- |
-| `ingest_repo(github_url, branch="main")` | Clone or re-sync, parse with AST, write `manifest.json`; returns the symbol map and the vault contract |
+| `ingest_repo(github_url, branch="")` | Clone or re-sync (default branch unless given), parse with AST, write `manifest.json`; returns the symbol map and the vault contract |
 | `save_document(space, folder, filename, content)` | Write Markdown into `projects/`, `resume/`, `handbooks/` or `notes/` |
 | `get_code_slice(repo, file_path, start_line, end_line)` | Exact numbered source lines from the local clone |
 | `save_revision_note(space, folder, step_ref, question, answer)` | Append a timestamped Q&A to `04_cross_questions.md` |
 | `read_vault(space="", folder="", filename="")` | Browse or read the vault |
+| `render_diagram_png(space, folder, name, mermaid_code, diagram_type="hld")` | Mermaid → `diagrams/<name>.png`; returns the Markdown embed |
+| `ingest_resume(name, resume_text_or_pdf_path)` | Resume text or a local PDF (copied as `resume.pdf`) → text plus the resume contract |
 
 Try it: *"Ingest https://github.com/pallets/markupsafe and build my revision vault for it."*
 

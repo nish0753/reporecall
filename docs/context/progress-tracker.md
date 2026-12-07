@@ -4,29 +4,46 @@ Update this file after every meaningful implementation change.
 
 ## Current Phase
 
-- Phase 1 is complete. Phase 2 has not started.
+- Phases 1 and 2 are complete. Phase 3 has not started.
 
 ## Current Goal
 
-- Phase 2: deterministic Mermaid → PNG renderer (`render_diagram_png`) and
-  resume/handbook support (`ingest_resume`).
+- Phase 3: a real-time vault viewer (FastAPI + watchdog SSE + React/Vite/Tailwind).
 
 ## Completed
 
 - Context docs in `docs/context/` (2026-12-07).
-- Phase 1 (2026-12-07):
-  - `StorageBackend` interface, `LocalStorageBackend` (atomic writes, path
-    validation, env override).
-  - Harness: GitHub URL parsing, shallow clone and incremental fetch/diff
-    (`cloner.py`), Python `ast` parser, regex JS/TS parser, manifest
-    build/update, call-edge resolution, compact symbol-map rendering.
-  - `vault_contract.md` and the 5 MCP tools on the `mcp` 2.x `MCPServer` over
-    stdio (`reporecall mcp`).
-  - 44 offline pytest tests (full chain: parse → manifest → save_document →
-    save_revision_note → read_vault).
-  - Live check: a real MCP stdio client ingested `pallets/markupsafe` (full
-    parse, then an unchanged re-sync), read slices, appended a note, and got a
-    clean bad-branch error.
+- Phase 1 (2026-12-07, commit `a475f1c`): `StorageBackend` + local backend, the
+  clone/diff harness, Python `ast` and regex JS/TS parsers, the manifest, the 5
+  MCP tools on `mcp` 2.x over stdio, and the vault contract.
+- Resolved decisions implemented (2026-12-07):
+  - `GITHUB_TOKEN` support through env-scoped git config, scrubbed from errors,
+    with tests proving it's absent from `.git/config`, `manifest.json` and tool
+    output.
+  - Default-branch auto-detection (`ls-remote --symref`); `branch` is optional.
+    Verified live: markupsafe → `main`, git/git → `master`.
+- Phase 2 (2026-12-07):
+  - `harness/diagrams.py`: `mmdc` (`-t default -b white -s 2`) plus the opt-in
+    Kroki fallback (`REPORECALL_ALLOW_KROKI_FALLBACK`). With neither available
+    it fails with install instructions.
+  - `render_diagram_png` tool: saves `diagrams/<name>.png` and returns the
+    Markdown embed (root-relative and `../` forms).
+  - `ingest_resume` tool: text or an absolute PDF path (pypdf; copy saved as
+    `resume.pdf`); returns the text plus `resume_contract.md`, listing the
+    existing projects for the recall map.
+  - Handbook and notes conventions in the server `INSTRUCTIONS`; note
+    filenames enforced as `YYYY-MM-DD_<slug>.md`.
+  - The vault contract now asks for an HLD and an LLD through
+    `render_diagram_png`.
+  - Tests: 80 offline (fake `mmdc`, local Kroki stub, generated PDF/PNG) plus
+    opt-in `-m mmdc` and `-m network`.
+  - Live checks: real `mmdc` 12.2.0 rendered a 1334×934 sequence diagram, and
+    `-m mmdc` passes. Over stdio, a real client ran ingest → `render_diagram_png`
+    → `diagrams/hld.png`, got a clear parse error for bad Mermaid, ran
+    `ingest_resume` on a PDF, and was refused for a bad note filename.
+  - **Not verified live:** the Kroki fallback (`-m network`). kroki.io's
+    Mermaid backend hung for every client on 2026-12-07 (its Graphviz endpoint
+    answered in 0.7s). The request shape is covered by the local-stub tests.
 
 ## In Progress
 
@@ -34,14 +51,12 @@ Update this file after every meaningful implementation change.
 
 ## Next Up
 
-- Implement the resolved decisions: `GITHUB_TOKEN` support and default-branch
-  auto-detection.
-- Phase 2, unit 1: `harness/diagrams.py` (`mmdc` primary, Kroki fallback) and
-  the `render_diagram_png` tool, with a PNG-header test (marked `mmdc` /
-  `network` where needed).
-- Phase 2, unit 2: `ingest_resume` (pypdf) and the resume prompt contract.
-- Phase 2, unit 3: update `vault_contract.md` to require diagrams once the tool
-  exists.
+- Phase 3, unit 1: `web_server.py` read-only API (`/api/vault/tree`,
+  `/api/vault/file` with workflow step parsing, `/api/vault/assets/...`) and
+  `reporecall ui`.
+- Phase 3, unit 2: watchdog → SSE `/api/events` (target ≤200 ms).
+- Phase 3, unit 3: the `ui/` React app (shell, tree, Markdown, step cards, Q&A
+  cards, 5-Min Revise).
 
 ## Open Questions
 
@@ -64,6 +79,22 @@ Update this file after every meaningful implementation change.
   commit.
 
 ## Architecture Decisions
+
+- **Token transport:** `GIT_CONFIG_COUNT/KEY_0/VALUE_0` →
+  `http.https://github.com/.extraheader: AUTHORIZATION: basic …`. This is
+  env-only (nothing persisted) and scoped to github.com. The URL and argv stay
+  token-free.
+- **Phase 2 logic lives in `knowledge.py`**, not `vault.py`, to keep the modules
+  small. Both are transport-independent.
+- **Kroki is used only when `mmdc` is missing**, not when `mmdc` reports a
+  syntax error. Syntax errors go back to the client to fix.
+  `REPORECALL_KROKI_URL` allows a self-hosted Kroki (keeps diagrams private).
+- **`REPORECALL_PUPPETEER_CONFIG`** is passed to `mmdc -p`. It's needed for
+  `--no-sandbox` in the Phase 4 Docker image.
+- **Resume PDFs need absolute paths** and are copied as `resume.pdf`. Phase 4
+  remote mode must disable path input.
+- **Note filenames are enforced** (`YYYY-MM-DD_<lowercase-slug>.md`, valid date)
+  so the viewer can sort by date.
 
 - **`mcp` 2.x `MCPServer` instead of `FastMCP`.** The SDK renamed FastMCP in
   2.x; using the current API avoids pinning an old major version.
@@ -101,6 +132,8 @@ Update this file after every meaningful implementation change.
   `pythonpath = ["src", "."]`, and the MCP config sets `PYTHONPATH`. Moving the
   project out of `~/Desktop` (or setting `UV_PROJECT_ENVIRONMENT` outside
   iCloud) would also fix it.
-- `mmdc` is not installed on this machine (it matters for Phase 2). Node 22 is
-  available.
+- `mmdc` isn't installed globally on this machine. The Phase 2 verification
+  used a temporary install. To render from a real client, install it
+  (`npm install -g @mermaid-js/mermaid-cli`, Node 22 via nvm) and add its bin
+  directory to the MCP config's `env.PATH`.
 - Git repo initialised on `main`; Phase 1 is the initial commit.

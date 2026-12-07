@@ -17,3 +17,12 @@ def vault_dir() -> Path:
 def clones_dir(root: Path | None = None) -> Path:
     """Local clone cache. It lives beside the vault content but is not vault content."""
     return (root or vault_dir()) / ".clones"
+
+
+def github_token() -> str | None:
+    """Optional token for private GitHub repos. Never log or persist it."""
+    return os.environ.get("GITHUB_TOKEN", "").strip() or None
+
+
+def env_flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}

@@ -17,7 +17,8 @@ current phase.
 uv sync                                                # install
 uv run pytest                                          # all tests (offline)
 uv run pytest tests/test_e2e.py::test_full_chain -q    # single test
-uv run pytest -m network                               # opt-in tests needing internet
+uv run pytest -m mmdc                                  # opt-in: real mermaid-cli render
+uv run pytest -m network                               # opt-in: tests needing internet
 uv run ruff check . && uv run ruff format --check .    # lint / format
 uv run python -m reporecall.cli mcp                    # stdio MCP server
 ```
@@ -39,15 +40,24 @@ LLM API.
   string-masked source), `parser.py` (walk, then a full or incremental manifest
   and call-edge resolution), `summary.py` (compact symbol map for the client).
   The harness never imports `storage/`.
-- `vault.py`: all tool logic as plain functions over a `StorageBackend`. Tests
+- `harness/diagrams.py`: Mermaid → PNG via local `mmdc` (`-t default -b white
+  -s 2`). The Kroki fallback runs only when `REPORECALL_ALLOW_KROKI_FALLBACK` is
+  truthy. `harness/resume.py`: pypdf extraction.
+- `knowledge.py`: Phase 2 tool logic (`render_diagram_png`, `ingest_resume`).
+- `vault.py`: Phase 1 tool logic as plain functions over a `StorageBackend`. Tests
   call these directly.
 - `mcp_server.py`: thin adapter. `build_server(storage, clones_root)` registers
   the tools and maps `VaultError`/`HarnessError` to `ToolError`. It uses the
   `mcp` 2.x `MCPServer` (FastMCP was renamed in 2.x).
-- `prompts/vault_contract.md`: returned by `ingest_repo`. It defines the formats
+- `GITHUB_TOKEN` reaches git only through `cloner.git_env()` (an env-scoped
+  extraheader) and is scrubbed from errors by `cloner.scrub()`. Never put it in
+  a URL. `ingest_repo` with no branch detects the remote HEAD via
+  `ls-remote --symref`.
+- `prompts/vault_contract.md` / `resume_contract.md`: returned by `ingest_repo` /
+  `ingest_resume`; placeholders are filled by `vault.load_prompt`. The vault contract defines the formats
   the Phase 3 UI parses (`## Step N: <Title>`, `**Code:** \`path:line\``, and
   cross-question entries `## [<UTC ISO>] <step_ref>`). Don't change these
-  formats casually.
+  formats casually. Notes filenames are enforced as `YYYY-MM-DD_<slug>.md`.
 - The clone cache `<vault>/.clones/<repo>` is local working state, not vault
   content. `get_code_slice` reads only from it.
 

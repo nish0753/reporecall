@@ -26,6 +26,8 @@ def test_tools_registered(storage: LocalStorageBackend, clones_root: Path) -> No
         "get_code_slice",
         "save_revision_note",
         "read_vault",
+        "render_diagram_png",
+        "ingest_resume",
     }
 
 

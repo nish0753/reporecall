@@ -11,7 +11,7 @@ from typing import ParamSpec, TypeVar
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from reporecall import vault
+from reporecall import knowledge, vault
 from reporecall.config import clones_dir
 from reporecall.harness.cloner import HarnessError
 from reporecall.storage.base import StorageBackend
@@ -23,10 +23,21 @@ R = TypeVar("R")
 
 INSTRUCTIONS = """\
 RepoRecall stores interview-revision notes in the user's vault. You are the LLM; these
-tools are deterministic. Typical flow: ingest_repo(url) → follow the returned vault
-contract → save_document for each file, checking every file:line with get_code_slice →
-save_revision_note during cross-questioning. Use read_vault to see what already exists.
-Spaces: projects/<repo>, resume/<name>, handbooks/<topic>, notes/<YYYY-MM-DD>_<slug>.md."""
+tools are deterministic. Write for someone revising in 5-10 minutes without an AI.
+
+- Repos: ingest_repo(url) → follow the returned contract → save_document per file, verifying
+  every file:line with get_code_slice → render_diagram_png for HLD/LLD → save_revision_note
+  during cross-questioning.
+- Resumes: ingest_resume(name, text_or_pdf_path) → follow the returned contract.
+- Handbooks: when asked for a study guide, save chapters with save_document(space="handbooks",
+  folder="<topic-slug>", filename="NN_<chapter-slug>.md"), starting with 00_overview.md
+  (chapter list + key takeaways). Each chapter: '# <Title>', short sections, a '## Key
+  Takeaways' list, and '### Q:' practice questions at the end. Diagrams via
+  render_diagram_png(space="handbooks", folder="<topic-slug>", ...).
+- Notes: when asked to save a discussion, save_document(space="notes", folder="",
+  filename="YYYY-MM-DD_<slug>.md") with '# <Title>', '## Summary', '## Details',
+  '## Key Takeaways'.
+- Use read_vault to see what exists before writing; update rather than duplicate."""
 
 
 def _as_tool_errors(fn: Callable[P, R]) -> Callable[P, R]:
@@ -48,15 +59,16 @@ def build_server(storage: StorageBackend, clones_root: Path) -> MCPServer:
 
     @server.tool()
     @_as_tool_errors
-    def ingest_repo(github_url: str, branch: str = "main") -> str:
+    def ingest_repo(github_url: str, branch: str = "") -> str:
         """Clone or re-sync a GitHub repo, parse it (AST), and save projects/<repo>/manifest.json.
 
         Returns the vault folder name, what changed since the last ingest, a compact symbol
         map (entry points, classes, functions with line numbers, resolved calls) and the
         vault contract: the exact files and formats you must write next with save_document.
-        Pass branch='master' (or another branch) if the repo doesn't use 'main'.
+        Leave branch empty to use the repo's default branch; pass one to override.
+        Private repos work when the server has GITHUB_TOKEN set.
         """
-        return vault.ingest_repo(storage, clones_root, github_url, branch)
+        return vault.ingest_repo(storage, clones_root, github_url, branch or None)
 
     @server.tool()
     @_as_tool_errors
@@ -104,6 +116,34 @@ def build_server(storage: StorageBackend, clones_root: Path) -> MCPServer:
         (Markdown or manifest.json). For notes, use folder=''.
         """
         return vault.read_vault(storage, space, folder, filename)
+
+    @server.tool()
+    @_as_tool_errors
+    def render_diagram_png(
+        space: str, folder: str, name: str, mermaid_code: str, diagram_type: str = "hld"
+    ) -> str:
+        """Render Mermaid source to a PNG saved at <space>/<folder>/diagrams/<name>.png.
+
+        Use for HLDs (components and data stores, e.g. `flowchart LR`) and LLDs
+        (`sequenceDiagram`, `classDiagram`) in projects or handbooks. name: lowercase slug
+        such as 'hld' or 'lld-login-sequence'. diagram_type: 'hld' or 'lld'. Returns the
+        Markdown image snippet to paste into 01_architecture.md or a chapter. On a syntax
+        error, fix the Mermaid and call again.
+        """
+        return knowledge.render_diagram_png(
+            storage, space, folder, name, mermaid_code, diagram_type
+        )
+
+    @server.tool()
+    @_as_tool_errors
+    def ingest_resume(name: str, resume_text_or_pdf_path: str) -> str:
+        """Load a resume into resume/<name>/ and return its text plus the resume contract.
+
+        resume_text_or_pdf_path: either the pasted resume text, or an absolute path to a
+        local .pdf (its text is extracted and a copy saved as resume.pdf). Then write
+        resume_parsed.md, project_recall_map.md and grill_questions.md as the contract says.
+        """
+        return knowledge.ingest_resume(storage, name, resume_text_or_pdf_path)
 
     return server
 

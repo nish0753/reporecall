@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+from datetime import date
 from importlib.resources import files as package_files
 from pathlib import Path, PurePosixPath
 
 from pydantic import ValidationError
 
-from reporecall.harness.cloner import HarnessError, RepoRef, parse_github_url, sync_repo
+from reporecall.config import github_token
+from reporecall.harness.cloner import (
+    HarnessError,
+    RepoRef,
+    detect_default_branch,
+    parse_github_url,
+    sync_repo,
+)
 from reporecall.harness.models import MANIFEST_SCHEMA_VERSION, Manifest
 from reporecall.harness.parser import build_manifest, now_iso, update_manifest
 from reporecall.harness.summary import render_symbol_map
@@ -25,6 +34,7 @@ from reporecall.storage.paths import (
 
 CROSS_QUESTIONS_FILE = "04_cross_questions.md"
 MAX_SLICE_LINES = 400
+NOTE_FILENAME_RE = re.compile(r"^(?P<date>\d{4}-\d{2}-\d{2})_[a-z0-9][a-z0-9-]*\.md$")
 TEXT_SUFFIXES = (".md", ".json", ".txt")
 
 
@@ -36,7 +46,10 @@ class IngestResult:
     changed_files: list[str]
 
     def render(self, existing_docs: list[str]) -> str:
-        lines = [f"## Ingested `{self.manifest.repo_url}` → vault folder `projects/{self.folder}`"]
+        lines = [
+            f"## Ingested `{self.manifest.repo_url}` → vault folder `projects/{self.folder}`",
+            f"Branch `{self.manifest.branch}`.",
+        ]
         if self.mode == "unchanged":
             lines.append("No new commits since the last ingest; the manifest is unchanged.")
         elif self.mode == "incremental":
@@ -58,9 +71,16 @@ class IngestResult:
         return "\n".join(lines)
 
 
+def load_prompt(filename: str, **values: str) -> str:
+    """Load a prompt contract and fill `{key}` placeholders (no str.format: braces abound)."""
+    text = package_files("reporecall.prompts").joinpath(filename).read_text("utf-8")
+    for key, value in values.items():
+        text = text.replace("{" + key + "}", value)
+    return text
+
+
 def load_contract(repo: str, sha: str) -> str:
-    text = package_files("reporecall.prompts").joinpath("vault_contract.md").read_text("utf-8")
-    return text.replace("{repo}", repo).replace("{last_commit_sha}", sha)
+    return load_prompt("vault_contract.md", repo=repo, last_commit_sha=sha)
 
 
 def _load_manifest(storage: StorageBackend, folder: str) -> Manifest | None:
@@ -86,16 +106,25 @@ def resolve_project_folder(storage: StorageBackend, ref: RepoRef) -> str:
 
 
 def ingest_ref(
-    storage: StorageBackend, clones_root: Path, ref: RepoRef, branch: str = "main"
+    storage: StorageBackend,
+    clones_root: Path,
+    ref: RepoRef,
+    branch: str | None = None,
+    token: str | None = None,
 ) -> IngestResult:
-    """Clone or update `ref`, then build or incrementally update its manifest."""
+    """Clone or update `ref`, then build or incrementally update its manifest.
+
+    `branch=None` uses the remote's default branch. `token` authenticates private
+    GitHub repos and is never persisted.
+    """
+    branch = branch or detect_default_branch(ref, token)
     folder = resolve_project_folder(storage, ref)
     previous = _load_manifest(storage, folder)
     if previous is not None and previous.branch != branch:
         previous = None  # a branch switch means the old diff base is meaningless
 
     sync = sync_repo(
-        ref, branch, clones_root / folder, previous.last_commit_sha if previous else None
+        ref, branch, clones_root / folder, previous.last_commit_sha if previous else None, token
     )
 
     if previous is not None and sync.changed_files == []:
@@ -113,10 +142,30 @@ def ingest_ref(
 
 
 def ingest_repo(
-    storage: StorageBackend, clones_root: Path, github_url: str, branch: str = "main"
+    storage: StorageBackend, clones_root: Path, github_url: str, branch: str | None = None
 ) -> str:
-    result = ingest_ref(storage, clones_root, parse_github_url(github_url), branch)
+    result = ingest_ref(
+        storage, clones_root, parse_github_url(github_url), branch or None, github_token()
+    )
     return result.render(storage.list_files("projects", result.folder))
+
+
+def validate_note_filename(filename: str) -> str:
+    """Notes are `YYYY-MM-DD_<slug>.md` so they sort by date in the viewer."""
+    m = NOTE_FILENAME_RE.match(filename)
+    valid_date = False
+    if m:
+        try:
+            date.fromisoformat(m.group("date"))
+            valid_date = True
+        except ValueError:
+            valid_date = False
+    if not valid_date:
+        raise InvalidPathError(
+            f"Note filenames must look like 'YYYY-MM-DD_lowercase-slug.md' (today: "
+            f"'{date.today().isoformat()}_<slug>.md'), got {filename!r}."
+        )
+    return filename
 
 
 def save_document(
@@ -131,6 +180,8 @@ def save_document(
         raise InvalidPathError(
             f"{CROSS_QUESTIONS_FILE} is append-only: use save_revision_note instead."
         )
+    if space == "notes":
+        validate_note_filename(filename)
     storage.write_file(space, folder, filename, content)
     where = f"{space}/{folder}/{filename}" if folder else f"{space}/{filename}"
     return f"Saved {where} ({len(content.encode('utf-8'))} bytes)."
@@ -253,4 +304,5 @@ __all__ = [
     "read_vault",
     "save_document",
     "save_revision_note",
+    "validate_note_filename",
 ]

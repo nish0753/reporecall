@@ -8,6 +8,7 @@
 | Run locally   | `uv run reporecall mcp` (stdio MCP server)                       |
 | Test (all)    | `uv run pytest`                                                  |
 | Test (one)    | `uv run pytest tests/test_e2e.py::test_full_chain -q`            |
+| Test (opt-in) | `uv run pytest -m mmdc` (real mmdc) / `uv run pytest -m network` |
 | Lint / format | `uv run ruff check . && uv run ruff format --check .`            |
 | Build         | none (Phase 3 UI: `cd ui && npm run build`)                      |
 
@@ -56,7 +57,9 @@
 - Tests use `tmp_path` vaults (`LocalStorageBackend(root=...)`) and local git
   repos built inside the test. They never use `~/.repo-vault` or the network.
 - Mark tests that need the network or `mmdc` with `@pytest.mark.network` /
-  `@pytest.mark.mmdc`. They are skipped by default.
+  `@pytest.mark.mmdc`. They are skipped by default. Offline tests stub external
+  tools instead: a fake `mmdc` script on `PATH`, a local HTTP server for Kroki,
+  and generated PDFs/PNGs (`tests/helpers.py`).
 
 ## Styling
 

@@ -114,11 +114,20 @@ Set `step_ref` to the workflow step or file being discussed, e.g.
 
 ## Diagrams
 
-If the `render_diagram_png` tool is available, render an HLD (components and
-data stores) and, for the core flow, an LLD (sequence or class diagram) from
-Mermaid. Embed the returned snippet in `01_architecture.md`. If the tool isn't
-available, put the Mermaid source in a ```mermaid code block under
-`## Diagrams` instead.
+Render diagrams with `render_diagram_png(space="projects", folder="{repo}", ...)`
+and paste the Markdown snippet it returns under `## Diagrams` in
+`01_architecture.md`:
+
+1. `name="hld"`, `diagram_type="hld"`: a `flowchart LR` of the components,
+   external services and data stores from the Components section.
+2. `name="lld-<workflow-slug>"`, `diagram_type="lld"`: a `sequenceDiagram` for
+   the most important workflow, using real function names from the symbol
+   map.
+
+Keep the labels short and use only components that exist in the code. If a
+render fails with a syntax error, fix the Mermaid and retry. If rendering is
+unavailable (the tool reports `mmdc` is missing), put the Mermaid source in a
+```mermaid code block instead and tell the user how to enable rendering.
 
 ## Re-syncs
 

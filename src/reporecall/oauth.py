@@ -439,21 +439,31 @@ class RepoRecallOAuthProvider:
 
 
 PAGE_CSS = """
-:root{--bg:#FBFBFC;--surface:#FFF;--subtle:#F4F5F7;--text:#16171A;--muted:#6B6F76;
---accent:#5E6AD2;--border:#E6E7EB;--error:#D93F3F}
+:root{color-scheme:light dark;--bg:#faf6f0;--surface:#fffdf9;--subtle:#f3ece2;--text:#2b2420;
+--muted:#6f6257;--accent:#a94c25;--on-accent:#fff;--border:#e7ddd0;--error:#b93a32;
+--error-bg:#fbeceb;--shadow:0 1px 2px rgb(32 24 16/.06),0 8px 24px rgb(32 24 16/.06)}
+@media (prefers-color-scheme:dark){:root{--bg:#171412;--surface:#1f1b18;--subtle:#2a2420;
+--text:#f1eae1;--muted:#b3a596;--accent:#e9875a;--on-accent:#1a1411;--border:#3a322b;
+--error:#f07a6e;--error-bg:#3a1f1c;--shadow:0 8px 24px rgb(0 0 0/.35)}}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;
-background:var(--bg);color:var(--text);font:14px/1.5 Inter,system-ui,-apple-system,sans-serif}
-main{width:min(380px,92vw);background:var(--surface);border:1px solid var(--border);
-border-radius:12px;padding:28px}
-h1{font-size:18px;margin:0 0 4px}p{margin:0 0 16px;color:var(--muted)}
-label{display:block;font-weight:500;margin:12px 0 4px}
-input{width:100%;padding:9px 10px;border:1px solid var(--border);border-radius:8px;font:inherit}
+padding:24px 0;background:var(--bg);color:var(--text);
+font:16px/1.6 "Figtree",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+main{width:min(440px,92vw);background:var(--surface);border:1px solid var(--border);
+border-radius:16px;padding:32px;box-shadow:var(--shadow)}
+.brand{font-weight:700;font-size:15px;color:var(--accent);margin:0 0 18px;letter-spacing:.01em}
+h1{font-size:22px;line-height:1.3;margin:0 0 6px}p{margin:0 0 18px;color:var(--muted)}
+label{display:block;font-weight:600;font-size:15px;margin:16px 0 6px}
+input{width:100%;height:44px;padding:0 12px;border:1px solid var(--border);border-radius:10px;
+font:inherit;background:var(--bg);color:var(--text)}
 input:focus{outline:2px solid var(--accent);outline-offset:-1px}
-button{width:100%;margin-top:18px;padding:10px;border:0;border-radius:8px;background:var(--accent);
-color:#fff;font:inherit;font-weight:600;cursor:pointer}
-button.secondary{background:var(--subtle);color:var(--text);margin-top:8px}
-.error{color:var(--error);background:#FDF0F0;border-radius:8px;padding:8px 10px;margin-bottom:12px}
-.client{font-weight:600;color:var(--text)}small{display:block;margin-top:16px;color:var(--muted)}
+button{width:100%;height:44px;margin-top:22px;border:0;border-radius:10px;background:var(--accent);
+color:var(--on-accent);font:inherit;font-weight:600;cursor:pointer}
+button:hover{filter:brightness(1.06)}
+button.secondary{background:var(--subtle);color:var(--text);margin-top:10px}
+.error{color:var(--error);background:var(--error-bg);border-radius:10px;padding:10px 12px;
+margin-bottom:14px;font-size:15px}
+.client{font-weight:600;color:var(--text)}b{color:var(--text)}
+small{display:block;margin-top:20px;color:var(--muted);font-size:14px;line-height:1.55}
 """
 
 SECURITY_HEADERS = {
@@ -470,7 +480,7 @@ def _page(title: str, body: str, status: int = 200) -> HTMLResponse:
         "<!DOCTYPE html><html lang=en><head><meta charset=utf-8>"
         '<meta name=viewport content="width=device-width,initial-scale=1">'
         f"<title>{html.escape(title)} · RepoRecall</title><style>{PAGE_CSS}</style></head>"
-        f"<body><main>{body}</main></body></html>"
+        f'<body><main><div class="brand">RepoRecall</div>{body}</main></body></html>'
     )
     return HTMLResponse(doc, status_code=status, headers=SECURITY_HEADERS)
 

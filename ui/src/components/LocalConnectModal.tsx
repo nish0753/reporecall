@@ -43,7 +43,7 @@ export function LocalConnectModal({ onClose }: { onClose: () => void }) {
             <li>New notes appear here live.</li>
           </ol>
           {!launch.mmdc_found && (
-            <p className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700">
+            <p className="mt-4 rounded-lg border border-warn/30 bg-warn/10 p-3 text-sm text-warn">
               Diagrams need mermaid-cli, which isn't installed: run <code>npm install -g @mermaid-js/mermaid-cli</code>,
               then reopen this dialog so the config includes its path.
             </p>

@@ -46,7 +46,7 @@ export function CodePill({ refInfo }: { refInfo: CodeRef }) {
         target="_blank"
         rel="noreferrer"
         title="Open on GitHub"
-        className="inline-flex items-center gap-1 rounded border border-line bg-subtle px-1.5 py-0.5 align-baseline font-mono text-[12px] leading-none text-ink no-underline transition-colors hover:border-accent hover:text-accent"
+        className="inline-flex items-center gap-1 rounded border border-line bg-subtle px-1.5 py-0.5 align-baseline font-mono text-[13px] leading-none text-ink no-underline transition-colors hover:border-accent hover:text-accent"
       >
         <Code2 className="h-3 w-3" />
         {refInfo.raw}
@@ -61,7 +61,7 @@ export function CodePill({ refInfo }: { refInfo: CodeRef }) {
         type="button"
         onClick={toggle}
         title={ctx.hasClone ? "Show source" : refInfo.raw}
-        className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 align-baseline font-mono text-[12px] leading-none transition-colors ${
+        className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 align-baseline font-mono text-[13px] leading-none transition-colors ${
           open
             ? "border-accent bg-accent/10 text-accent"
             : "border-line bg-subtle text-ink hover:border-accent hover:text-accent"
@@ -95,7 +95,7 @@ export function CodePill({ refInfo }: { refInfo: CodeRef }) {
             <span className="block px-3 py-2 text-xs text-muted">No local clone for this reference.</span>
           )}
           {snippet && (
-            <span className="block max-h-80 overflow-auto py-1 font-mono text-[12px] leading-5">
+            <span className="block max-h-80 overflow-auto py-1 font-mono text-[13px] leading-5">
               {snippet.lines.map((text, i) => {
                 const n = snippet.start + i;
                 const hit = n >= refInfo.start && n <= refInfo.end;

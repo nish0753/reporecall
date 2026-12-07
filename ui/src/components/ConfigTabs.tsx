@@ -17,7 +17,7 @@ export function ConfigTabs({ configs, note }: { configs: ClientConfig[]; note?: 
             aria-selected={c.id === active.id}
             onClick={() => setTab(c.id)}
             className={`rounded-md px-2.5 py-1 text-sm ${
-              c.id === active.id ? "bg-ink text-white" : "text-muted hover:bg-subtle hover:text-ink"
+              c.id === active.id ? "bg-ink text-surface" : "text-muted hover:bg-subtle hover:text-ink"
             }`}
           >
             {c.label}

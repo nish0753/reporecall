@@ -197,6 +197,18 @@ Units 1–5 are complete; each ended with tests green (Python 162, vitest 24, li
    - the viewer and `/api/app-config` (public values only).
    - `/healthz` is swallowed by Cloud Run's front end, so `/health` was added.
 
+## UI restyle (2026-12-07): done
+
+- Asked for by the user: friendlier, more professional, light and warm, a dark mode, and
+  larger type.
+- Warm cream/terracotta palette with a dark twin, behind a `system → light → dark` toggle
+  (`ThemeToggle`, `lib/theme.ts` with tests, no-flash script in `index.html`).
+- Bundled Figtree + JetBrains Mono (fontsource). Base size is 16px; Markdown has
+  line-height 1.75.
+- Roomier cards, modals and the sign-in screen. The OAuth `/login` page uses the same
+  palette and follows `prefers-color-scheme`.
+- Checked by screenshots in both themes, local and cloud mode. See `ui-context.md`.
+
 ## In Progress
 
 - None.

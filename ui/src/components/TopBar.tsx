@@ -1,4 +1,5 @@
 import { BrainCircuit, LogOut, PlugZap, Timer } from "lucide-react";
+import { ThemeToggle } from "./ThemeToggle";
 import type { LiveStatus } from "../hooks/useVaultEvents";
 import type { Selection } from "../lib/vault";
 
@@ -10,7 +11,7 @@ export interface AccountProps {
 }
 
 const connectClass =
-  "inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink shadow-sm hover:border-accent hover:text-accent";
+  "inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-surface px-3.5 text-sm font-medium text-ink shadow-sm transition-colors hover:border-accent/60 hover:text-accent";
 
 interface TopBarProps {
   selection: Selection | null;
@@ -30,8 +31,8 @@ const STATUS: Record<LiveStatus, { label: string; dot: string; pill: string }> =
   live: { label: "", dot: "bg-live", pill: "border-live/30 bg-live/10 text-live" },
   connecting: {
     label: "Reconnecting…",
-    dot: "bg-amber-500",
-    pill: "border-amber-500/30 bg-amber-500/10 text-amber-700",
+    dot: "bg-warn",
+    pill: "border-warn/30 bg-warn/10 text-warn",
   },
   offline: { label: "", dot: "bg-danger", pill: "border-danger/30 bg-danger/10 text-danger" },
 };
@@ -50,13 +51,15 @@ export function TopBar({
   const s = STATUS[status];
   const label = status === "live" ? LIVE_LABEL[mode] : status === "offline" ? OFFLINE_LABEL[mode] : s.label;
   return (
-    <header className="flex h-12 shrink-0 items-center gap-4 border-b border-line bg-surface px-4">
-      <div className="flex items-center gap-2 font-semibold tracking-tight">
-        <BrainCircuit className="h-5 w-5 text-accent" />
+    <header className="flex h-16 shrink-0 items-center gap-3 border-b border-line bg-surface/90 px-5 backdrop-blur">
+      <div className="flex items-center gap-2.5 text-lg font-semibold tracking-tight">
+        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent/12 text-accent">
+          <BrainCircuit className="h-5 w-5" />
+        </span>
         RepoRecall
       </div>
       {selection && (
-        <span data-testid="active-space" className="rounded-md bg-subtle px-2 py-0.5 text-xs text-muted">
+        <span data-testid="active-space" className="ml-2 hidden rounded-lg bg-subtle px-2.5 py-1 text-sm text-muted sm:inline">
           <span className="capitalize">{selection.space}</span>
           {selection.folder && <span className="text-ink"> / {selection.folder}</span>}
         </span>
@@ -64,7 +67,7 @@ export function TopBar({
       <div className="flex-1" />
       <span
         data-testid="live-status"
-        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${s.pill}`}
+        className={`hidden items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium md:inline-flex ${s.pill}`}
       >
         <span className="relative flex h-2 w-2">
           {status === "live" && <span className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-60 ${s.dot}`} />}
@@ -79,8 +82,8 @@ export function TopBar({
         disabled={!canRevise}
         aria-pressed={revise}
         title={canRevise ? "Cheatsheet + key Q&A" : "Open a project or resume first"}
-        className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-          revise ? "bg-ink text-white hover:bg-ink/90" : "bg-accent text-white hover:bg-accent/90"
+        className={`inline-flex h-9 items-center gap-2 rounded-lg px-3.5 text-sm font-semibold shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+          revise ? "bg-ink text-surface hover:bg-ink/90" : "bg-accent text-on-accent hover:bg-accent/90"
         }`}
       >
         <Timer className="h-4 w-4" />
@@ -92,9 +95,10 @@ export function TopBar({
           Connect AI
         </button>
       )}
+      <ThemeToggle />
       {account && (
         <>
-          <span className="hidden max-w-48 truncate text-xs text-muted md:inline" title={account.email}>
+          <span className="hidden max-w-48 truncate text-sm text-muted lg:inline" title={account.email}>
             {account.email}
           </span>
           <button
@@ -102,9 +106,9 @@ export function TopBar({
             onClick={account.onSignOut}
             title="Sign out"
             aria-label="Sign out"
-            className="rounded-md p-1.5 text-muted hover:bg-subtle hover:text-ink"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted transition-colors hover:bg-subtle hover:text-ink"
           >
-            <LogOut className="h-4 w-4" />
+            <LogOut className="h-[18px] w-[18px]" />
           </button>
         </>
       )}

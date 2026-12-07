@@ -1,48 +1,59 @@
 # UI Context
 
-Implemented in Phase 3 (`ui/`). The tokens below are defined in
-`ui/src/index.css` and exposed to Tailwind under short names: `base`,
-`surface`, `subtle`, `ink`, `muted`, `accent`, `line`, `danger`, `live`.
+Implemented in Phase 3 (`ui/`), restyled on 2026-12-07 (warm theme, dark mode, larger
+type). The tokens below are defined in `ui/src/index.css` and exposed to Tailwind under
+short names: `base`, `surface`, `subtle`, `ink`, `muted`, `accent`, `on-accent`, `line`,
+`danger`, `live`, `warn`, `scrim`. Components never hardcode hex values. Because `text-base`
+would be read as the base colour, sizes use explicit classes (`text-sm`, `text-[1rem]`) and
+"text on dark fill" uses `text-surface` / `text-on-accent`.
 
 ## Theme
 
-Light only. A calm, dense technical reading surface: white and near-white
-layered panels, thin borders, a single indigo accent for interactive elements,
-and green reserved for live and just-added states.
+Warm and friendly, but still a reading surface: cream and paper layers, soft borders, a
+terracotta accent for interactive elements, green only for live / just-added states.
+
+Light and dark both exist. The preference (`system` → `light` → `dark`, cycled by
+`ThemeToggle` in the top bar and on the sign-in page) is stored in localStorage
+`reporecall-theme` (`lib/theme.ts`, `hooks/useTheme.ts`). An inline script in `index.html`
+sets `<html data-theme>` before first paint to avoid a flash. Tailwind's `dark:` variant
+targets `[data-theme="dark"]`. The server-rendered OAuth `/login` page (`oauth.py`
+`PAGE_CSS`) uses the same palette and follows `prefers-color-scheme`.
 
 ## Colors
 
-All components use these tokens through Tailwind theme extensions. No hardcoded
-hex values in components.
-
-| Role            | CSS Variable       | Value     |
-| --------------- | ------------------ | --------- |
-| Page background | `--bg-base`        | `#FBFBFC` |
-| Surface         | `--bg-surface`     | `#FFFFFF` |
-| Subtle surface  | `--bg-subtle`      | `#F4F5F7` |
-| Primary text    | `--text-primary`   | `#16171A` |
-| Muted text      | `--text-muted`     | `#6B6F76` |
-| Primary accent  | `--accent-primary` | `#5E6AD2` |
-| Border          | `--border-default` | `#E6E7EB` |
-| Error           | `--state-error`    | `#D93F3F` |
-| Success / live  | `--state-success`  | `#1F9D55` |
+| Role            | CSS Variable       | Light     | Dark      |
+| --------------- | ------------------ | --------- | --------- |
+| Page background | `--bg-base`        | `#faf6f0` | `#171412` |
+| Surface         | `--bg-surface`     | `#fffdf9` | `#1f1b18` |
+| Subtle surface  | `--bg-subtle`      | `#f3ece2` | `#2a2420` |
+| Primary text    | `--text-primary`   | `#2b2420` | `#f1eae1` |
+| Muted text      | `--text-muted`     | `#6f6257` | `#b3a596` |
+| Primary accent  | `--accent-primary` | `#a94c25` | `#e9875a` |
+| Text on accent  | `--on-accent`      | `#ffffff` | `#1a1411` |
+| Border          | `--border-default` | `#e7ddd0` | `#3a322b` |
+| Error           | `--state-error`    | `#b93a32` | `#f07a6e` |
+| Success / live  | `--state-success`  | `#2a7349` | `#5cc98f` |
+| Warning         | `--state-warning`  | `#8c5a0f` | `#e3b04b` |
+| Shadow / scrim  | `--shadow-color`   | `32 24 16` | `0 0 0`  |
 
 ## Typography
 
-| Role      | Font  | Variable      |
-| --------- | ----- | ------------- |
-| UI text   | Inter (if installed), else the system UI stack | `--font-sans` |
-| Code/mono | JetBrains Mono (if installed), else SF Mono/Menlo | `--font-mono` |
+| Role      | Font | Variable |
+| --------- | ---- | -------- |
+| UI text   | Figtree Variable (`@fontsource-variable/figtree`, bundled) | `--font-sans` |
+| Code/mono | JetBrains Mono Variable (`@fontsource-variable/jetbrains-mono`, bundled) | `--font-mono` |
 
-No web fonts are fetched: the viewer works offline and makes no third-party requests.
+Fonts are bundled into the build, so the viewer still makes no third-party requests.
+Scale: xs 13px, sm 15px, base 16px, lg 19px, xl 22px, 2xl 28px. Rendered Markdown
+(`.prose-vault`) is 16px with line-height 1.75. Nothing in the UI is below 13px.
 
 ## Border Radius
 
 | Context           | Value / class        |
 | ----------------- | -------------------- |
-| Inline / small UI | 4px / `rounded`      |
-| Cards / panels    | 8px / `rounded-lg`   |
-| Modals / overlays | 12px / `rounded-xl`  |
+| Inline / small UI | 6px / `rounded-md`   |
+| Cards / panels    | 12px / `rounded-xl`  |
+| Modals / sign-in  | 16px / `rounded-2xl` |
 
 ## Component Library
 

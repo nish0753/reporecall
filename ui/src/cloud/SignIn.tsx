@@ -1,6 +1,7 @@
 import type { InsForgeClient } from "@insforge/sdk";
 import { BrainCircuit, Loader2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { ThemeToggle } from "../components/ThemeToggle";
 
 type Mode = "signin" | "signup" | "verify";
 
@@ -39,23 +40,30 @@ export function SignIn({ client, onSignedIn }: { client: InsForgeClient; onSigne
   };
 
   const field =
-    "mt-1 w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent";
+    "mt-1.5 h-11 w-full rounded-lg border border-line bg-base px-3.5 text-[15px] text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-accent focus:bg-surface";
   const title = { signin: "Sign in", signup: "Create your account", verify: "Check your email" }[mode];
   const action = { signin: "Sign in", signup: "Create account", verify: "Verify" }[mode];
 
   return (
-    <div className="flex h-full items-center justify-center bg-base px-4">
-      <form onSubmit={submit} className="w-full max-w-sm rounded-xl border border-line bg-surface p-6 shadow-sm">
-        <div className="mb-5 flex items-center gap-2 text-lg font-semibold tracking-tight">
-          <BrainCircuit className="h-5 w-5 text-accent" /> RepoRecall
-        </div>
-        <h1 className="text-base font-semibold">{title}</h1>
+    <div className="relative flex h-full flex-col items-center justify-center overflow-auto bg-base px-4 py-10">
+      <ThemeToggle className="absolute right-4 top-4" />
+      <div className="mb-6 flex flex-col items-center text-center">
+        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent/12 text-accent">
+          <BrainCircuit className="h-6 w-6" />
+        </span>
+        <p className="mt-3 text-2xl font-semibold tracking-tight">RepoRecall</p>
+        <p className="mt-1 max-w-xs text-[15px] text-muted">
+          Your AI explains your code. RepoRecall keeps it, ready to revise.
+        </p>
+      </div>
+      <form onSubmit={submit} className="w-full max-w-md rounded-2xl border border-line bg-surface p-8 shadow-sm">
+        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
         {mode === "verify" ? (
           <>
-            <p className="mt-1 text-sm text-muted">
+            <p className="mt-1.5 text-[15px] text-muted">
               We sent a 6-digit code to <b className="text-ink">{email.trim()}</b>.
             </p>
-            <label className="mt-5 block text-sm font-medium">
+            <label className="mt-6 block text-sm font-medium">
               Verification code
               <input
                 required
@@ -71,12 +79,12 @@ export function SignIn({ client, onSignedIn }: { client: InsForgeClient; onSigne
           </>
         ) : (
           <>
-            <p className="mt-1 text-sm text-muted">
+            <p className="mt-1.5 text-[15px] text-muted">
               {mode === "signup"
                 ? "Create an account first, then connect your AI chatbot to it."
                 : "Your revision vault, written by your AI chatbot."}
             </p>
-            <label className="mt-5 block text-sm font-medium">
+            <label className="mt-6 block text-sm font-medium">
               Email
               <input
                 type="email"
@@ -87,7 +95,7 @@ export function SignIn({ client, onSignedIn }: { client: InsForgeClient; onSigne
                 className={field}
               />
             </label>
-            <label className="mt-3 block text-sm font-medium">
+            <label className="mt-4 block text-sm font-medium">
               Password
               <input
                 type="password"
@@ -101,11 +109,11 @@ export function SignIn({ client, onSignedIn }: { client: InsForgeClient; onSigne
             </label>
           </>
         )}
-        {error && <p className="mt-3 text-sm text-danger">{error}</p>}
+        {error && <p role="alert" className="mt-4 rounded-lg bg-danger/10 px-3.5 py-2.5 text-sm text-danger">{error}</p>}
         <button
           type="submit"
           disabled={busy}
-          className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-md bg-accent px-3 py-2 text-sm font-medium text-white shadow-sm hover:bg-accent/90 disabled:opacity-60"
+          className="mt-6 inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 text-[15px] font-semibold text-on-accent shadow-sm transition-colors hover:bg-accent/90 disabled:opacity-60"
         >
           {busy && <Loader2 className="h-4 w-4 animate-spin" />}
           {action}
@@ -116,7 +124,7 @@ export function SignIn({ client, onSignedIn }: { client: InsForgeClient; onSigne
             setMode(mode === "signin" ? "signup" : "signin");
             setError(null);
           }}
-          className="mt-3 w-full text-center text-sm text-muted hover:text-accent"
+          className="mt-4 w-full text-center text-sm text-muted transition-colors hover:text-accent"
         >
           {mode === "signin" ? "No account? Create one" : "Have an account? Sign in"}
         </button>

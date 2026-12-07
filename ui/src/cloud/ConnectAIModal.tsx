@@ -119,7 +119,7 @@ export function ConnectAIModal({
             aria-selected={g.id === active.id}
             onClick={() => setGuide(g.id)}
             className={`rounded-md px-2.5 py-1 text-xs font-medium ${
-              g.id === active.id ? "bg-accent text-white" : "bg-subtle text-muted hover:text-ink"
+              g.id === active.id ? "bg-accent text-on-accent" : "bg-subtle text-muted hover:text-ink"
             }`}
           >
             {g.label}
@@ -176,7 +176,7 @@ export function ConnectAIModal({
             type="button"
             onClick={() => void create()}
             disabled={busy}
-            className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white shadow-sm hover:bg-accent/90 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-semibold text-on-accent shadow-sm hover:bg-accent/90 disabled:opacity-60"
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
             Generate token

@@ -71,7 +71,7 @@ function Lightbox({ src, alt, downloadHref, onClose }: DiagramProps & { onClose:
     <div
       role="dialog"
       aria-label={alt || "Diagram"}
-      className="fixed inset-0 z-50 flex flex-col bg-ink/40 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex flex-col bg-scrim backdrop-blur-sm"
       onClick={onClose}
     >
       <div

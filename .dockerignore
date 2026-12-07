@@ -1,4 +1,5 @@
-# Only pyproject.toml, uv.lock, README.md, src/ and docker/ are needed in the image.
+# Build context: pyproject.toml, uv.lock, README.md, src/, docker/ and ui/ sources.
+# Never ship local secrets: .env* files and .insforge/ (holds the project admin key).
 .git
 .venv
 **/__pycache__
@@ -6,9 +7,15 @@
 .ruff_cache
 .env
 .env.*
-ui
+.insforge
+.agents
+.agent
+.claude
+ui/node_modules
+ui/dist
 tests
 docs
-supabase
+migrations
+insforge.toml
 *.md
 !README.md

@@ -1,6 +1,6 @@
 """Watch the local vault with watchdog and fan events out to SSE subscribers.
 
-Local-only: Phase 4 replaces this with Supabase Realtime.
+Local-only: the cloud viewer uses InsForge Realtime instead.
 """
 
 from __future__ import annotations

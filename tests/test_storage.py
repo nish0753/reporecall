@@ -5,22 +5,22 @@ from pathlib import Path
 import pytest
 
 from reporecall.storage.base import StorageBackend
+from reporecall.storage.cloud import CloudStorageBackend
 from reporecall.storage.local import LocalStorageBackend
 from reporecall.storage.paths import InvalidPathError, NotFoundError
 from reporecall.storage.revision import RevisionNote
-from reporecall.storage.supabase import SupabaseStorageBackend
-from tests.supabase_fake import FakeSupabaseGateway
+from tests.gateway_fake import FakeGateway
 
 USER_A = "11111111-1111-4111-8111-111111111111"
 USER_B = "22222222-2222-4222-8222-222222222222"
 
 
-@pytest.fixture(params=["local", "supabase"])
+@pytest.fixture(params=["local", "cloud"])
 def backend(request: pytest.FixtureRequest, tmp_path: Path) -> StorageBackend:
     """Every StorageBackend must pass the contract tests below."""
     if request.param == "local":
         return LocalStorageBackend(root=tmp_path / "vault")
-    return SupabaseStorageBackend(FakeSupabaseGateway(), USER_A)
+    return CloudStorageBackend(FakeGateway(), USER_A)
 
 
 def test_write_read_and_list(backend: StorageBackend) -> None:
@@ -111,10 +111,10 @@ def test_revision_notes_render_identically(backend: StorageBackend, tmp_path: Pa
     assert "04_cross_questions.md" in backend.list_files("projects", "demo")
 
 
-def test_supabase_users_are_isolated() -> None:
-    gateway = FakeSupabaseGateway()
-    alice = SupabaseStorageBackend(gateway, USER_A)
-    bob = SupabaseStorageBackend(gateway, USER_B)
+def test_cloud_users_are_isolated() -> None:
+    gateway = FakeGateway()
+    alice = CloudStorageBackend(gateway, USER_A)
+    bob = CloudStorageBackend(gateway, USER_B)
     alice.write_file("projects", "demo", "00_cheatsheet.md", "alice")
     alice.save_binary("projects", "demo", "diagrams/hld.png", b"png")
     alice.save_manifest("demo", {"repo_url": "u"})
@@ -137,9 +137,9 @@ def test_supabase_users_are_isolated() -> None:
     assert bob.read_file("projects", "demo", "00_cheatsheet.md") == "bob"
 
 
-def test_supabase_scopes_every_request_to_the_user() -> None:
-    gateway = FakeSupabaseGateway()
-    backend = SupabaseStorageBackend(gateway, USER_A)
+def test_cloud_scopes_every_request_to_the_user() -> None:
+    gateway = FakeGateway()
+    backend = CloudStorageBackend(gateway, USER_A)
     backend.write_file("projects", "demo", "a.md", "x")
     backend.append_file("projects", "demo", "a.md", "y")
     backend.save_binary("projects", "demo", "diagrams/hld.png", b"png")
@@ -160,9 +160,9 @@ def test_supabase_scopes_every_request_to_the_user() -> None:
             assert payload.get("user_id") == USER_A, (action, target, payload)
 
 
-def test_supabase_layout() -> None:
-    gateway = FakeSupabaseGateway()
-    backend = SupabaseStorageBackend(gateway, USER_A)
+def test_cloud_layout() -> None:
+    gateway = FakeGateway()
+    backend = CloudStorageBackend(gateway, USER_A)
     backend.write_file("notes", "", "2026-12-07_x.md", "n")
     backend.save_binary("projects", "demo", "diagrams/hld.png", b"png")
     backend.save_manifest("demo", {"repo_url": "u", "last_commit_sha": "abc"})
@@ -174,4 +174,4 @@ def test_supabase_layout() -> None:
     with pytest.raises(InvalidPathError):
         backend.write_file("projects", "demo", "04_cross_questions.md", "x")
     with pytest.raises(InvalidPathError):
-        SupabaseStorageBackend(gateway, "not-a-uuid")
+        CloudStorageBackend(gateway, "not-a-uuid")

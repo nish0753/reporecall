@@ -26,6 +26,13 @@ def test_puppeteer_config_matches_the_image() -> None:
 
 def test_secrets_stay_out_of_the_build_context() -> None:
     ignored = (ROOT / ".dockerignore").read_text().splitlines()
-    for entry in (".env", ".env.*", ".git", ".venv"):
+    for entry in (".env", ".env.*", ".git", ".venv", ".insforge", "ui/node_modules"):
         assert entry in ignored
-    assert "SUPABASE" not in DOCKERFILE  # keys come from the host's environment
+    for secret in ("INSFORGE_API_KEY", "INSFORGE_ANON_KEY", "ARG "):
+        assert secret not in DOCKERFILE  # keys come from the host's environment at runtime
+
+
+def test_image_serves_the_viewer() -> None:
+    assert "RUN npx vite build" in DOCKERFILE
+    assert "COPY --from=ui /ui/dist ./ui-dist" in DOCKERFILE
+    assert "REPORECALL_UI_DIST=/app/ui-dist" in DOCKERFILE

@@ -259,3 +259,21 @@ def test_sse_ignores_clone_cache_and_temp_files(storage: LocalStorageBackend) ->
         "folder": "",
         "filename": "2026-12-07_x.md",
     }
+
+
+def test_connect_info_launches_this_install(tmp_path: Path) -> None:
+    import sys
+
+    from fastapi.testclient import TestClient
+
+    from reporecall.storage.local import LocalStorageBackend
+    from reporecall.web_server import create_app
+
+    storage = LocalStorageBackend(root=tmp_path / "vault")
+    client = TestClient(create_app(storage, watch_root=storage.root))
+    info = client.get("/api/connect").json()
+    assert info["command"] == sys.executable
+    assert info["args"] == ["-m", "reporecall.cli", "mcp"]
+    assert info["env"]["REPORECALL_VAULT_DIR"] == str(storage.root)
+    assert (Path(info["env"]["PYTHONPATH"]) / "reporecall" / "__init__.py").is_file()
+    assert "/usr/bin" in info["env"]["PATH"]

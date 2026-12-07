@@ -1,8 +1,18 @@
-# RepoRecall hosted MCP server (Phase 4): `reporecall serve` on $PORT.
+# RepoRecall hosted server: `reporecall serve` on $PORT (Cloud Run sets PORT=8080).
+# One origin serves the MCP endpoint, the OAuth sign-in page and the web viewer.
 # Python 3.11 + git (ingest) + Node 22 + mermaid-cli with Debian's Chromium (diagrams).
-# Works on Render (sets $PORT) and Hugging Face Spaces (Docker SDK, port 7860, uid 1000).
+# InsForge settings come from the environment at runtime; nothing secret is baked in.
 
 FROM node:22-bookworm-slim AS node
+
+# The web viewer. Its InsForge URL and anon key are served at runtime (/api/app-config).
+FROM node:22-bookworm-slim AS ui
+WORKDIR /ui
+COPY ui/package.json ui/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY ui ./
+# Bundle only: the typecheck (which includes tests against tests/fixtures) runs in `npm run build`.
+RUN npx vite build
 
 FROM python:3.11-slim-bookworm
 
@@ -12,6 +22,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     REPORECALL_PUPPETEER_CONFIG=/app/docker/puppeteer.json \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
+    REPORECALL_UI_DIST=/app/ui-dist \
     PORT=7860
 
 RUN apt-get update \
@@ -33,6 +44,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 COPY docker ./docker
 RUN uv sync --frozen --no-dev
+COPY --from=ui /ui/dist ./ui-dist
 
 # Non-root, uid 1000 (required by Hugging Face Spaces). Temporary clones go to /tmp.
 RUN useradd --create-home --uid 1000 app

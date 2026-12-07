@@ -1,13 +1,13 @@
-"""Supabase-backed vault for one user (Phase 4).
+"""Cloud (InsForge) vault for one user.
 
-Mapping (see supabase/migrations/001_init.sql):
+Mapping (see migrations/20261207150520_init-vault.sql):
 - a folder is a `folders` row (the flat notes space uses `name = ''`); a project's
   manifest lives in its `manifest_json`, with `repo_url` / `last_commit_sha` copied out;
 - Markdown and other text files are `documents` rows keyed by `(folder_id, filename)`;
 - `04_cross_questions.md` is rendered from `revision_notes` rows;
 - binary files go to the `vault-assets` bucket at `{user_id}/{space}/{folder or _}/{path}`.
 
-The gateway uses the service-role key, which bypasses RLS, so every query and object
+The gateway uses the project API key, which bypasses RLS, so every query and object
 path here carries `user_id`. That scoping is this class's core invariant.
 """
 
@@ -19,6 +19,7 @@ import uuid
 from typing import Any
 
 from reporecall.storage.base import MANIFEST_FILENAME, StorageBackend
+from reporecall.storage.gateway import Row, VaultGateway
 from reporecall.storage.paths import (
     FLAT_SPACES,
     InvalidPathError,
@@ -33,13 +34,12 @@ from reporecall.storage.revision import (
     iso_z,
     render_cross_questions,
 )
-from reporecall.storage.supabase_gateway import Row, SupabaseGateway
 
 FLAT_FOLDER_KEY = "_"  # bucket path segment for the flat notes folder (matches the UI)
 
 
-class SupabaseStorageBackend(StorageBackend):
-    def __init__(self, gateway: SupabaseGateway, user_id: str) -> None:
+class CloudStorageBackend(StorageBackend):
+    def __init__(self, gateway: VaultGateway, user_id: str) -> None:
         try:
             self.user_id = str(uuid.UUID(user_id))
         except (ValueError, TypeError):

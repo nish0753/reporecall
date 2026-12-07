@@ -1,4 +1,4 @@
-// Vault data types, shared by the local API (web_server.py) and the cloud source (Supabase).
+// Vault data types, shared by the local API (web_server.py) and the cloud source (InsForge).
 
 export type Space = "projects" | "resume" | "handbooks" | "notes";
 export const SPACES: Space[] = ["projects", "resume", "handbooks", "notes"];
@@ -87,6 +87,14 @@ export interface VaultEvent {
   folder?: string;
   filename?: string;
   timestamp?: string;
+}
+
+/** How to launch the local stdio MCP server (GET /api/connect). */
+export interface McpLaunch {
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+  mmdc_found: boolean;
 }
 
 export class ApiError extends Error {

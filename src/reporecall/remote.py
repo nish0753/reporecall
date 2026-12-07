@@ -1,9 +1,11 @@
-"""Hosted MCP server (Phase 4): streamable HTTP, per-user bearer tokens, Supabase storage.
+"""Hosted MCP server: streamable HTTP, OAuth 2.1 (or manual bearer tokens), InsForge storage.
 
-Each request carries `Authorization: Bearer rr_...`. The SDK's bearer middleware calls
-`SupabaseTokenVerifier`, which looks up the token's SHA-256 in `mcp_tokens` and returns
-the owner as `AccessToken.subject`. Every tool call then builds a
-`SupabaseStorageBackend` for that user, so a token can only touch its owner's vault.
+Chatbots (claude.ai, ChatGPT, ...) discover the OAuth endpoints, register themselves and
+send the user through `/login` (see `oauth.py`). Clients that send a header can use a
+manual `rr_` token from the web UI instead. Either way the SDK's bearer middleware asks
+`RepoRecallOAuthProvider.load_access_token`, which returns the owner as
+`AccessToken.subject`. Every tool call then builds a `CloudStorageBackend` for that user,
+so a token can only touch its owner's vault.
 """
 
 from __future__ import annotations
@@ -13,144 +15,165 @@ import logging
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
-import anyio.to_thread
 from mcp.server.auth.middleware.auth_context import get_access_token
-from mcp.server.auth.provider import AccessToken
-from mcp.server.auth.settings import AuthSettings
+from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.mcpserver.exceptions import ToolError
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import FileResponse, JSONResponse
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
 
 from reporecall import vault
 from reporecall.harness.github_raw import make_fetcher
 from reporecall.mcp_server import build_mode_server, cloud_mode
+from reporecall.oauth import (
+    Identity,
+    InsForgeIdentity,
+    LoginRequestSigner,
+    RepoRecallOAuthProvider,
+    hash_token,
+    login_routes,
+)
 from reporecall.storage.base import StorageBackend
-from reporecall.storage.supabase import SupabaseStorageBackend
-from reporecall.storage.supabase_gateway import HttpSupabaseGateway, SupabaseGateway
+from reporecall.storage.cloud import CloudStorageBackend
+from reporecall.storage.gateway import HttpInsForgeGateway, VaultGateway
 
 log = logging.getLogger(__name__)
 
-TOKEN_PREFIX = "rr_"
-TOKEN_MIN_LEN, TOKEN_MAX_LEN = 24, 128
-TOUCH_INTERVAL = timedelta(hours=1)
+__all__ = ["create_remote_app", "hash_token", "run_remote", "RemoteSettings"]
 
 
-def hash_token(token: str) -> str:
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
-
-
-class SupabaseTokenVerifier:
-    """`mcp` TokenVerifier: a personal RepoRecall token → its owner's user_id."""
-
-    def __init__(self, gateway: SupabaseGateway) -> None:
-        self.gateway = gateway
-
-    async def verify_token(self, token: str) -> AccessToken | None:
-        if not token.startswith(TOKEN_PREFIX) or not TOKEN_MIN_LEN <= len(token) <= TOKEN_MAX_LEN:
-            return None
-        digest = hash_token(token)
-        rows = await anyio.to_thread.run_sync(
-            lambda: self.gateway.select(
-                "mcp_tokens", {"token_hash": digest}, columns="id,user_id,last_used_at"
-            )
-        )
-        if not rows:
-            return None
-        row = rows[0]
-        await anyio.to_thread.run_sync(self._touch, row)
-        return AccessToken(
-            token=digest,  # never keep the raw token around
-            client_id=f"mcp-token:{row['id']}",
-            scopes=[],
-            subject=str(row["user_id"]),
-        )
-
-    def _touch(self, row: dict[str, object]) -> None:
-        """Record last_used_at, at most once per TOUCH_INTERVAL. Best effort."""
-        now = datetime.now(UTC)
-        last = row.get("last_used_at")
-        if isinstance(last, str):
-            seen = datetime.fromisoformat(last.replace("Z", "+00:00"))
-            if now - seen < TOUCH_INTERVAL:
-                return
-        try:
-            self.gateway.update(
-                "mcp_tokens", {"id": str(row["id"])}, {"last_used_at": now.isoformat()}
-            )
-        except Exception:  # noqa: BLE001 - usage stats must never fail a request
-            log.warning("Couldn't update last_used_at for an MCP token.")
-
-
-def user_storage(gateway: SupabaseGateway) -> Callable[[], StorageBackend]:
+def user_storage(gateway: VaultGateway) -> Callable[[], StorageBackend]:
     """The storage provider for tool calls: the authenticated token owner's vault."""
 
     def provider() -> StorageBackend:
         token = get_access_token()
         if token is None or not token.subject:
             raise ToolError(
-                "Not authenticated: send Authorization: Bearer <your RepoRecall token>."
+                "Not authenticated: connect with OAuth or send Authorization: Bearer <token>."
             )
-        return SupabaseStorageBackend(gateway, token.subject)
+        return CloudStorageBackend(gateway, token.subject)
 
     return provider
 
 
 @dataclass(frozen=True)
 class RemoteSettings:
-    supabase_url: str
-    service_role_key: str
+    insforge_url: str
+    api_key: str
+    anon_key: str
     public_url: str
+    login_secret: bytes
+    ui_dist: Path | None
 
     @classmethod
     def from_env(cls) -> RemoteSettings:
-        missing = [
-            name
-            for name in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY")
-            if not os.environ.get(name)
-        ]
+        names = ("INSFORGE_URL", "INSFORGE_API_KEY", "INSFORGE_ANON_KEY", "REPORECALL_PUBLIC_URL")
+        missing = [name for name in names if not os.environ.get(name)]
         if missing:
             raise SystemExit(
                 f"reporecall serve needs these environment variables: {', '.join(missing)}"
             )
+        api_key = os.environ["INSFORGE_API_KEY"]
+        secret = os.environ.get("REPORECALL_LOGIN_SECRET") or api_key
         return cls(
-            supabase_url=os.environ["SUPABASE_URL"],
-            service_role_key=os.environ["SUPABASE_SERVICE_ROLE_KEY"],
-            public_url=os.environ.get("REPORECALL_PUBLIC_URL", "http://localhost:8000"),
+            insforge_url=os.environ["INSFORGE_URL"],
+            api_key=api_key,
+            anon_key=os.environ["INSFORGE_ANON_KEY"],
+            public_url=os.environ["REPORECALL_PUBLIC_URL"].rstrip("/"),
+            login_secret=hashlib.sha256(secret.encode()).digest(),
+            ui_dist=Path(os.environ["REPORECALL_UI_DIST"])
+            if os.environ.get("REPORECALL_UI_DIST")
+            else None,
         )
 
 
 def create_remote_app(
-    gateway: SupabaseGateway,
+    gateway: VaultGateway,
+    identity: Identity,
     *,
     public_url: str,
+    login_secret: bytes,
     fetch: vault.SourceFetcher | None = None,
+    ui_dist: Path | None = None,
+    ui_config: dict[str, str] | None = None,
 ) -> Starlette:
-    """The ASGI app: POST /mcp (bearer-protected, stateless) and GET /healthz."""
+    """The ASGI app: /mcp (auth-protected, stateless), OAuth endpoints, /login, /healthz,
+    and, when `ui_dist` holds a build, the web viewer at / with its runtime config."""
+    public_url = public_url.rstrip("/")
+    provider = RepoRecallOAuthProvider(
+        gateway, public_url=public_url, signer=LoginRequestSigner(login_secret)
+    )
     mode = cloud_mode(user_storage(gateway), fetch or make_fetcher())
     server = build_mode_server(
         mode,
-        token_verifier=SupabaseTokenVerifier(gateway),
-        # Plain bearer tokens, not OAuth: no protected-resource metadata is advertised.
-        auth=AuthSettings(issuer_url=public_url, resource_server_url=None),
+        auth_server_provider=provider,
+        auth=AuthSettings(
+            issuer_url=public_url,
+            resource_server_url=f"{public_url}/mcp",
+            # Manual tokens carry no resource indicator; the provider checks ownership.
+            validate_token_resource=False,
+            client_registration_options=ClientRegistrationOptions(enabled=True),
+            revocation_options=RevocationOptions(enabled=True),
+        ),
     )
 
     @server.custom_route("/healthz", methods=["GET"])
     async def healthz(_: Request) -> JSONResponse:
         return JSONResponse({"ok": True})
 
-    # Stateless JSON: any instance can answer any request, which suits free hosts that
-    # restart or sleep. Bearer auth (not cookies) means DNS rebinding can't borrow a session.
-    return server.streamable_http_app(stateless_http=True, json_response=True, host="0.0.0.0")
+    # Cloud Run's front end swallows /healthz, so it gets an alias.
+    server.custom_route("/health", methods=["GET"])(healthz)
+
+    for route in login_routes(provider, identity):
+        server.custom_route(route.path, methods=sorted(route.methods or []))(route.endpoint)
+
+    # Stateless JSON: any instance can answer any request, which suits hosts that scale to
+    # zero. Bearer auth (not cookies) means DNS rebinding can't borrow a session.
+    app = server.streamable_http_app(stateless_http=True, json_response=True, host="0.0.0.0")
+    if ui_dist is not None and (ui_dist / "index.html").is_file():
+        app.router.routes.extend(
+            _ui_routes(ui_dist, dict(ui_config or {}, mcpUrl=f"{public_url}/mcp"))
+        )
+    return app
+
+
+def _ui_routes(dist: Path, config: dict[str, str]) -> list[Route | Mount]:
+    """The built viewer. Its cloud settings (public values only) are read at runtime."""
+    index = dist / "index.html"
+
+    async def app_config(_: Request) -> JSONResponse:
+        return JSONResponse(config, headers={"Cache-Control": "no-cache"})
+
+    async def spa(_: Request) -> FileResponse:
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+
+    routes: list[Route | Mount] = [
+        Route("/api/app-config", app_config, methods=["GET"]),
+        Route("/", spa, methods=["GET"]),
+    ]
+    if (dist / "assets").is_dir():
+        routes.append(Mount("/assets", app=StaticFiles(directory=dist / "assets")))
+    return routes
 
 
 def run_remote(host: str, port: int) -> None:
     import uvicorn
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # request URLs carry user ids
     settings = RemoteSettings.from_env()
-    gateway = HttpSupabaseGateway(settings.supabase_url, settings.service_role_key)
-    app = create_remote_app(gateway, public_url=settings.public_url)
+    gateway = HttpInsForgeGateway(settings.insforge_url, settings.api_key)
+    identity = InsForgeIdentity(settings.insforge_url, settings.anon_key)
+    app = create_remote_app(
+        gateway,
+        identity,
+        public_url=settings.public_url,
+        login_secret=settings.login_secret,
+        ui_dist=settings.ui_dist,
+        ui_config={"insforgeUrl": settings.insforge_url, "insforgeAnonKey": settings.anon_key},
+    )
     uvicorn.run(app, host=host, port=port, proxy_headers=True, forwarded_allow_ips="*")

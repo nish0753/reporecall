@@ -13,8 +13,9 @@
 | PDF                | `pypdf`                                            | Resume text extraction                                      |
 | Web API (Phase 3)  | FastAPI + `watchdog` + SSE                         | Vault viewer API and live events                            |
 | UI (Phase 3)       | React + Vite + Tailwind CSS                        | Vault viewer                                                |
-| Cloud (Phase 4)    | Supabase (Postgres, Auth, Storage, Realtime); `httpx` to PostgREST/Storage REST; `@supabase/supabase-js` in the UI | Multi-user storage, auth and realtime |
-| Hosting (Phase 4)  | Vercel (UI), Render or HF Spaces (remote MCP, Docker) | Free-tier deployment                                     |
+| Cloud (Phase 5)    | InsForge (Postgres + RLS, Auth, Storage, Realtime); `httpx` to its REST API; `@insforge/sdk` in the UI | Multi-user storage, accounts and realtime |
+| Remote auth        | `mcp` SDK OAuth server (`OAuthAuthorizationServerProvider`)  | OAuth 2.1 + DCR + PKCE for chatbots; manual `rr_` tokens |
+| Hosting (Phase 5)  | Google Cloud Run (one Docker service, `us-central1`); Secret Manager | MCP + `/login` + viewer on one HTTPS origin |
 
 ## System Boundaries
 
@@ -40,25 +41,32 @@
   watchdog events to `{event, space, folder, filename, timestamp}` and fans
   them out to SSE clients. The CLI is `reporecall ui`.
 - `ui/` is the React frontend. It never writes; all data comes from the API.
-- `supabase/` (Phase 4) holds SQL migrations.
-- Phase 4 additions:
-  - `storage/supabase_gateway.py`: a small `SupabaseGateway` protocol (select,
-    upsert, insert, delete on a table; upload, download, list, remove in a
-    bucket) and its `httpx` implementation over PostgREST and Storage REST,
-    authenticated with the service-role key. Tests use an in-memory fake
-    gateway.
-  - `storage/supabase.py`: `SupabaseStorageBackend(gateway, user_id)`, which
+- `migrations/` holds the InsForge SQL migrations (`<14-digit version>_<name>.sql`).
+- Cloud modules (Phase 4 design, Phase 5 on InsForge):
+  - `storage/gateway.py`: the `VaultGateway` protocol (select, insert, upsert,
+    update, delete on a table; upload, download, list in the bucket) and
+    `HttpInsForgeGateway` over `/api/database/records` and
+    `/api/storage/buckets`, authenticated with the project API key. Downloads
+    follow the redirect to a signed CDN URL without the key. Tests use an
+    in-memory fake gateway.
+  - `storage/cloud.py`: `CloudStorageBackend(gateway, user_id)`, which
     implements `StorageBackend` on top of the gateway. It passes the same
     contract tests as `LocalStorageBackend`.
-  - `remote.py`: the remote MCP app. A `TokenVerifier` hashes the bearer
-    token, looks it up in `mcp_tokens` and returns `AccessToken(subject=user_id)`.
-    The tools resolve the storage backend for each call from
-    `get_access_token()`, so `mcp_server.build_server` takes a storage
-    provider rather than a fixed backend. CLI: `reporecall serve`.
+  - `oauth.py`: `RepoRecallOAuthProvider` (clients, codes and tokens through
+    the gateway), `InsForgeIdentity` (sign-in, sign-up, email code over InsForge
+    auth REST), `LoginRequestSigner` (pending authorization requests as signed,
+    expiring blobs, so any instance can finish a login) and the `/login` page.
+  - `remote.py`: the hosted app. The SDK mounts discovery, `/register`,
+    `/authorize`, `/token` and `/revoke`; its bearer middleware asks the
+    provider, which returns `AccessToken(subject=user_id)`. The tools resolve
+    the storage backend for each call from `get_access_token()`. It also serves
+    `ui/dist` at `/` and `/api/app-config` (InsForge URL, anon key, MCP URL).
+    CLI: `reporecall serve`.
   - `ui/src/data/`: the UI's data sources. `local.ts` uses the FastAPI `/api`
-    and SSE; `supabase.ts` uses supabase-js queries through RLS, signed asset
-    URLs and Realtime. The mode is chosen at build time: when
-    `VITE_SUPABASE_URL` is set, the UI runs in cloud mode.
+    and SSE; `cloud.ts` uses `@insforge/sdk` queries through RLS, signed asset
+    URLs and the `vault:<user id>` realtime channel. Cloud mode turns on when
+    the build has `VITE_INSFORGE_URL` or `/api/app-config` answers (the local
+    viewer returns 404 there).
   - `ui/src/lib/parsing.ts`: a TypeScript port of `web/parsing.py` for cloud
     mode. Shared fixtures (`tests/fixtures/parsing/*.md` with the expected
     JSON produced by the Python parser) keep the two implementations equal.
@@ -71,7 +79,7 @@
   (folder `""`). Relative paths may contain subfolders (`02_workflows/x.md`,
   `diagrams/hld.png`).
   - Local: `~/.repo-vault/`, or the directory in `REPORECALL_VAULT_DIR`.
-  - Cloud (Phase 4): Supabase tables `folders`, `documents` and
+  - Cloud: InsForge tables `folders`, `documents` and
     `revision_notes`, plus the private bucket `vault-assets`. Every row
     carries `user_id`.
     - `folders`: one row per `(user_id, space, name)`. The flat `notes` space
@@ -96,27 +104,46 @@
 ## Auth and Access Model
 
 - Phases 1–3: single local user; the stdio server runs as that user.
-- Phase 4: Supabase email auth. Each MCP request carries
-  `Authorization: Bearer <token>`. The server looks up the token's hash in
-  `mcp_tokens`, resolves `user_id`, and binds `SupabaseStorageBackend(user_id)`.
-  Every table has RLS `user_id = auth.uid()`.
-  - The UI signs in with Supabase email auth and reads through RLS with the anon
-    key. On `folders`, `documents` and `revision_notes`, users have SELECT
-    only. Writes come only from the MCP server, which keeps the viewer
-    read-only.
-  - `mcp_tokens`: users can SELECT, INSERT and DELETE their own rows. The UI
-    creates a token as 32 random bytes with the prefix `rr_`, stores only its
-    SHA-256 hex, and shows the token once.
-  - The MCP server uses the service-role key, which bypasses RLS. That is why
-    `SupabaseStorageBackend` adds `user_id` to every query and every bucket
-    path itself.
-  - Storage policies allow SELECT on `vault-assets` objects only when the first
-    path segment equals `auth.uid()`.
+- Cloud (Phase 5, InsForge): an account is an InsForge user (email and password,
+  confirmed with a 6-digit email code). Users create the account first, then
+  connect a chatbot to it.
+  - **Chatbots (OAuth 2.1):** the client discovers
+    `/.well-known/oauth-protected-resource/mcp` and
+    `/.well-known/oauth-authorization-server`, registers itself (DCR) and
+    sends the user to `/authorize`, which redirects to `/login` with a signed,
+    15-minute request blob. `/login` shows which client is asking and where it
+    returns, checks the user against InsForge auth (or signs them up and checks
+    the code), then stores a single-use code (SHA-256 only, 5 minutes) and
+    redirects back. `/token` checks PKCE, claims the code by deleting it, and
+    issues an `rr_` access token (1 hour) and refresh token (30 days), both
+    stored as hashes in `mcp_tokens` with `kind`, `client_id` and `expires_at`.
+    Refresh rotates both. `/revoke` drops the client's whole grant for that
+    user.
+  - **Manual tokens:** `mcp_tokens` rows with `kind = 'manual'`. The UI makes
+    them (32 random bytes, `rr_` prefix), stores only the SHA-256 and shows
+    the token once. Users may insert only `token_hash` and `label`, so they
+    can't mint OAuth-kind tokens.
+  - Every MCP request carries `Authorization: Bearer rr_…`. The provider looks
+    up the hash, rejects refresh and expired tokens, and returns the owner,
+    which binds `CloudStorageBackend(user_id)` for that call.
+  - RLS: `user_id = auth.uid()`. On `folders`, `documents` and
+    `revision_notes` users have SELECT only, so the viewer stays read-only. On
+    `mcp_tokens` they have SELECT, DELETE and a column-limited INSERT.
+    `oauth_clients` and `oauth_codes` have no grants for users at all.
+  - The server uses the InsForge API key, an admin key that bypasses RLS
+    (verified live). That's why `CloudStorageBackend` and the provider scope
+    every query by `user_id` themselves.
+  - Storage: users can SELECT `vault-assets` objects only under their own
+    `<user id>/` prefix. Restrictive policies stop users from writing to the
+    bucket at all, which closes off the default owner-upload policies.
+  - Realtime: triggers publish `{table, space, folder, filename}` (no content)
+    to `vault:<user id>`. Channel RLS lets users join only their own channel,
+    and clients can't publish.
 
 ## Security and Data Handling
 
-- Secrets (Supabase keys, Phase 4) come from environment variables and are never
-  committed. MCP tokens are stored only as hashes.
+- Secrets (the InsForge admin key) come from the environment or Secret Manager
+  and are never committed. MCP tokens and OAuth codes are stored only as hashes.
 - Vault paths are validated: no absolute paths, no `..`, no null bytes, and only
   the 4 known spaces. `get_code_slice` can only read files inside the named
   repo's clone.
@@ -150,8 +177,14 @@
 - The cloud accepts public GitHub repos only. A server-wide `GITHUB_TOKEN` would
   let every user read the repos that token can see, so the remote server
   ignores it. Private repos remain a local feature.
-- `SUPABASE_SERVICE_ROLE_KEY` lives only in the MCP container's environment.
-  The UI gets only `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+- `INSFORGE_API_KEY` (admin) lives only in Secret Manager and the Cloud Run
+  environment. Locally it sits in the git-ignored `.insforge/project.json`, which
+  `.dockerignore` and `.gcloudignore` also exclude. The UI gets only the
+  InsForge URL and anon key.
+- The `/login` page sends `X-Frame-Options: DENY`, a strict CSP and
+  `Cache-Control: no-store`. Passwords pass through the server to InsForge and
+  are never stored or logged. httpx request logs are off on the server because
+  their URLs carry user ids.
 
 ## Invariants
 
@@ -171,7 +204,7 @@
    (currently only the Kroki fallback).
 8. The viewer is read-only. Only MCP tools write to the vault. In the cloud,
    RLS enforces this: users have SELECT only on vault tables.
-9. `SupabaseStorageBackend` scopes every query and bucket path to its
+9. `CloudStorageBackend` scopes every query and bucket path to its
    `user_id`. No code path reads vault data without that scope.
 10. `web/parsing.py` and `ui/src/lib/parsing.ts` produce the same output for
     the shared fixtures.

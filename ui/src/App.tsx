@@ -2,6 +2,7 @@ import { Inbox } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FolderNode, Tree, VaultEvent } from "./api";
 import { DocPane } from "./components/DocPane";
+import { LocalConnectModal } from "./components/LocalConnectModal";
 import { ReviseView, revisePlan } from "./components/ReviseView";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar, type AccountProps } from "./components/TopBar";
@@ -17,6 +18,7 @@ export default function App({ account }: { account?: AccountProps }) {
   const [treeError, setTreeError] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection | null>(() => fromHash(window.location.hash));
   const [revise, setRevise] = useState(false);
+  const [connectOpen, setConnectOpen] = useState(false);
   // Per-file counters bumped by SSE events; documents refetch when theirs changes.
   const [ticks, setTicks] = useState<Record<string, number>>({});
   const treeTimer = useRef<number | undefined>(undefined);
@@ -97,7 +99,9 @@ export default function App({ account }: { account?: AccountProps }) {
         onToggleRevise={() => setRevise((r) => !r)}
         mode={data.mode}
         account={account}
+        onConnectAI={data.mode === "local" ? () => setConnectOpen(true) : undefined}
       />
+      {connectOpen && <LocalConnectModal onClose={() => setConnectOpen(false)} />}
       <div className="flex min-h-0 flex-1">
         <Sidebar tree={tree} selection={selection} onSelect={navigate} />
         <main className="min-w-0 flex-1 overflow-y-auto">

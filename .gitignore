@@ -21,3 +21,18 @@ node_modules/
 
 # UI build output (rebuild with: cd ui && npm run build)
 ui/dist/
+
+# InsForge & AI agent skills
+.insforge
+.agent
+.agents
+.augment
+.claude
+.cline
+.github/copilot*
+.kilocode
+.qoder
+.qwen
+.roo
+.trae
+.windsurf

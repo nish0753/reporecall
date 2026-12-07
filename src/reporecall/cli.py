@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> None:
     ui.add_argument("--port", type=int, default=DEFAULT_UI_PORT)
     ui.add_argument("--no-open", action="store_true", help="Don't open a browser tab")
     serve = sub.add_parser(
-        "serve", help="Run the hosted multi-user MCP server (streamable HTTP + Supabase)"
+        "serve", help="Run the hosted multi-user MCP server (streamable HTTP + OAuth + InsForge)"
     )
     serve.add_argument("--host", default="0.0.0.0")
     serve.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")))

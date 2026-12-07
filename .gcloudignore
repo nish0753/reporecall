@@ -1,0 +1,21 @@
+# Uploaded by `gcloud run deploy --source .`; the Dockerfile builds from what remains.
+# Never upload local secrets: .env* files and .insforge/ (holds the project admin key).
+.gcloudignore
+.git
+.gitignore
+.venv
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.env
+.env.*
+.insforge
+.agents
+.agent
+.claude
+ui/node_modules
+ui/dist
+tests
+docs
+migrations
+insforge.toml

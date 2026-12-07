@@ -4,32 +4,46 @@ import App from "./App";
 import type { CloudConfig } from "./cloud/CloudApp";
 import { localSource } from "./data/local";
 import { DataContext } from "./data/source";
+import { cloudConfigFrom } from "./lib/cloudConfig";
 import "./index.css";
 
-// Loaded only in cloud mode, so the local viewer never downloads supabase-js.
+// Loaded only in cloud mode, so the local viewer never downloads the InsForge SDK.
 const CloudApp = lazy(() => import("./cloud/CloudApp").then((m) => ({ default: m.CloudApp })));
 
-// Cloud mode when the build has Supabase settings (Phase 4); otherwise the local viewer API.
-const env = import.meta.env;
-const cloud: CloudConfig | null =
-  env.VITE_SUPABASE_URL && env.VITE_SUPABASE_ANON_KEY
-    ? {
-        supabaseUrl: env.VITE_SUPABASE_URL,
-        supabaseAnonKey: env.VITE_SUPABASE_ANON_KEY,
-        mcpUrl: env.VITE_REPORECALL_MCP_URL || `${window.location.origin}/mcp`,
-      }
-    : null;
+/**
+ * Cloud mode when the build has InsForge settings, or when the hosted server
+ * (`reporecall serve`) hands them out at runtime from /api/app-config. The local viewer
+ * answers that path with 404, so it falls through to the local API.
+ */
+async function loadCloudConfig(): Promise<CloudConfig | null> {
+  const env = import.meta.env;
+  const built = cloudConfigFrom({
+    insforgeUrl: env.VITE_INSFORGE_URL,
+    insforgeAnonKey: env.VITE_INSFORGE_ANON_KEY,
+    mcpUrl: env.VITE_REPORECALL_MCP_URL,
+  }, window.location.origin);
+  if (built) return built;
+  try {
+    const res = await fetch("/api/app-config", { headers: { Accept: "application/json" } });
+    if (!res.ok || !res.headers.get("content-type")?.includes("application/json")) return null;
+    return cloudConfigFrom(await res.json(), window.location.origin);
+  } catch {
+    return null;
+  }
+}
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    {cloud ? (
-      <Suspense fallback={null}>
-        <CloudApp config={cloud} />
-      </Suspense>
-    ) : (
-      <DataContext.Provider value={localSource}>
-        <App />
-      </DataContext.Provider>
-    )}
-  </StrictMode>,
-);
+void loadCloudConfig().then((cloud) => {
+  createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+      {cloud ? (
+        <Suspense fallback={null}>
+          <CloudApp config={cloud} />
+        </Suspense>
+      ) : (
+        <DataContext.Provider value={localSource}>
+          <App />
+        </DataContext.Provider>
+      )}
+    </StrictMode>,
+  );
+});

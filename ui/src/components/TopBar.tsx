@@ -9,6 +9,9 @@ export interface AccountProps {
   onSignOut: () => void;
 }
 
+const connectClass =
+  "inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink shadow-sm hover:border-accent hover:text-accent";
+
 interface TopBarProps {
   selection: Selection | null;
   status: LiveStatus;
@@ -17,6 +20,7 @@ interface TopBarProps {
   onToggleRevise: () => void;
   mode: "local" | "cloud";
   account?: AccountProps;
+  onConnectAI?: () => void; // local mode (cloud uses account.onConnectAI)
 }
 
 const LIVE_LABEL = { local: "Live Watcher Active", cloud: "Realtime Connected" };
@@ -32,7 +36,17 @@ const STATUS: Record<LiveStatus, { label: string; dot: string; pill: string }> =
   offline: { label: "", dot: "bg-danger", pill: "border-danger/30 bg-danger/10 text-danger" },
 };
 
-export function TopBar({ selection, status, revise, canRevise, onToggleRevise, mode, account }: TopBarProps) {
+export function TopBar({
+  selection,
+  status,
+  revise,
+  canRevise,
+  onToggleRevise,
+  mode,
+  account,
+  onConnectAI,
+}: TopBarProps) {
+  const connect = account?.onConnectAI ?? onConnectAI;
   const s = STATUS[status];
   const label = status === "live" ? LIVE_LABEL[mode] : status === "offline" ? OFFLINE_LABEL[mode] : s.label;
   return (
@@ -72,17 +86,14 @@ export function TopBar({ selection, status, revise, canRevise, onToggleRevise, m
         <Timer className="h-4 w-4" />
         {revise ? "Exit Revise" : "5-Min Revise"}
       </button>
+      {connect && (
+        <button type="button" data-testid="connect-ai" onClick={connect} className={connectClass}>
+          <PlugZap className="h-4 w-4" />
+          Connect AI
+        </button>
+      )}
       {account && (
         <>
-          <button
-            type="button"
-            data-testid="connect-ai"
-            onClick={account.onConnectAI}
-            className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink shadow-sm hover:border-accent hover:text-accent"
-          >
-            <PlugZap className="h-4 w-4" />
-            Connect AI
-          </button>
           <span className="hidden max-w-48 truncate text-xs text-muted md:inline" title={account.email}>
             {account.email}
           </span>

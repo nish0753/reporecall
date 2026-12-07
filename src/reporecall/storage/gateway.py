@@ -1,9 +1,9 @@
-"""A minimal Supabase client: PostgREST tables and one Storage bucket.
+"""A minimal InsForge client: PostgREST-style tables and one Storage bucket.
 
-`SupabaseGateway` is the narrow surface `SupabaseStorageBackend` needs. `HttpSupabaseGateway`
-implements it with `httpx` and the service-role key (which bypasses RLS: the backend adds
-the `user_id` scope itself). Offline tests use the in-memory fake in
-`tests/supabase_fake.py`.
+`VaultGateway` is the narrow surface `CloudStorageBackend` and the OAuth provider need.
+`HttpInsForgeGateway` implements it with `httpx` and the project API key, an admin key
+that bypasses RLS, so callers add the `user_id` scope themselves. Offline tests use the
+in-memory fake in `tests/gateway_fake.py`.
 """
 
 from __future__ import annotations
@@ -22,13 +22,14 @@ Filters = Mapping[str, str]
 ASSETS_BUCKET = "vault-assets"
 DEFAULT_TIMEOUT = 20.0
 LIST_PAGE = 1000
+RECORDS = "/api/database/records"
 
 
-class SupabaseError(VaultError):
-    """A Supabase request failed (network, auth or constraint)."""
+class GatewayError(VaultError):
+    """A backend request failed (network, auth or constraint)."""
 
 
-class SupabaseGateway(Protocol):
+class VaultGateway(Protocol):
     def select(
         self, table: str, filters: Filters, *, columns: str = "*", order: str | None = None
     ) -> list[Row]:
@@ -42,6 +43,9 @@ class SupabaseGateway(Protocol):
 
     def update(self, table: str, filters: Filters, values: Row) -> None:
         """Set `values` on every row matching the filters."""
+
+    def delete(self, table: str, filters: Filters) -> list[Row]:
+        """Delete every row matching the filters and return the deleted rows."""
 
     def upload(self, path: str, data: bytes, content_type: str) -> None:
         """Create or overwrite an object in the assets bucket."""
@@ -64,134 +68,150 @@ def _object_url(path: str) -> str:
     return quote(path, safe="/")
 
 
-class HttpSupabaseGateway:
+class HttpInsForgeGateway:
     def __init__(
         self,
         url: str,
-        service_key: str,
+        api_key: str,
         *,
         bucket: str = ASSETS_BUCKET,
         transport: httpx.BaseTransport | None = None,
         timeout: float = DEFAULT_TIMEOUT,
     ) -> None:
-        if not url or not service_key:
-            raise SupabaseError("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required.")
-        self._key = service_key
+        if not url or not api_key:
+            raise GatewayError("INSFORGE_URL and INSFORGE_API_KEY are required.")
+        self._key = api_key
         self.bucket = bucket
         self._http = httpx.Client(
             base_url=url.rstrip("/"),
-            headers={"apikey": service_key, "Authorization": f"Bearer {service_key}"},
+            headers={"Authorization": f"Bearer {api_key}"},
             transport=transport,
             timeout=timeout,
         )
+        # Downloads redirect to a signed CDN URL: fetch it without the admin key.
+        self._cdn = httpx.Client(transport=transport, timeout=timeout)
 
     def close(self) -> None:
         self._http.close()
+        self._cdn.close()
 
     def _send(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
         try:
-            response = self._http.request(method, url, **kwargs)
+            return self._http.request(method, url, **kwargs)
         except httpx.HTTPError as exc:
-            raise SupabaseError(f"Supabase request failed: {type(exc).__name__}") from None
-        return response
+            raise GatewayError(f"InsForge request failed: {type(exc).__name__}") from None
 
     def _check(self, response: httpx.Response, action: str) -> httpx.Response:
         if response.is_success:
             return response
         detail = response.text[:300].replace(self._key, "***")
-        raise SupabaseError(f"Supabase {action} failed ({response.status_code}): {detail}")
+        raise GatewayError(f"InsForge {action} failed ({response.status_code}): {detail}")
 
     # -- tables ---------------------------------------------------------
 
     def select(
         self, table: str, filters: Filters, *, columns: str = "*", order: str | None = None
     ) -> list[Row]:
-        params = {"select": columns, **_eq(filters)}
-        if order:
-            params["order"] = order
-        response = self._check(self._send("GET", f"/rest/v1/{table}", params=params), "select")
-        rows: list[Row] = response.json()
-        return rows
+        rows: list[Row] = []
+        while True:
+            params = {
+                "select": columns,
+                **_eq(filters),
+                "limit": str(LIST_PAGE),
+                "offset": str(len(rows)),
+            }
+            if order:
+                params["order"] = order
+            response = self._check(self._send("GET", f"{RECORDS}/{table}", params=params), "select")
+            page: list[Row] = response.json()
+            rows.extend(page)
+            if len(page) < LIST_PAGE:
+                return rows
 
     def insert(self, table: str, row: Row) -> Row:
         response = self._send(
-            "POST", f"/rest/v1/{table}", json=row, headers={"Prefer": "return=representation"}
+            "POST", f"{RECORDS}/{table}", json=[row], headers={"Prefer": "return=representation"}
         )
         return self._single(self._check(response, "insert"))
 
     def upsert(self, table: str, row: Row, *, on_conflict: str) -> Row:
         response = self._send(
             "POST",
-            f"/rest/v1/{table}",
+            f"{RECORDS}/{table}",
             params={"on_conflict": on_conflict},
-            json=row,
+            json=[row],
             headers={"Prefer": "resolution=merge-duplicates,return=representation"},
         )
         return self._single(self._check(response, "upsert"))
 
     def update(self, table: str, filters: Filters, values: Row) -> None:
         if not filters:
-            raise SupabaseError("Refusing an unfiltered update.")
+            raise GatewayError("Refusing an unfiltered update.")
         response = self._send(
             "PATCH",
-            f"/rest/v1/{table}",
+            f"{RECORDS}/{table}",
             params=_eq(filters),
             json=values,
             headers={"Prefer": "return=minimal"},
         )
         self._check(response, "update")
 
+    def delete(self, table: str, filters: Filters) -> list[Row]:
+        if not filters:
+            raise GatewayError("Refusing an unfiltered delete.")
+        response = self._send(
+            "DELETE",
+            f"{RECORDS}/{table}",
+            params=_eq(filters),
+            headers={"Prefer": "return=representation"},
+        )
+        rows: list[Row] = self._check(response, "delete").json()
+        return rows
+
     @staticmethod
     def _single(response: httpx.Response) -> Row:
         rows = response.json()
         if not isinstance(rows, list) or len(rows) != 1:
-            raise SupabaseError("Supabase returned an unexpected response.")
+            raise GatewayError("InsForge returned an unexpected response.")
         row: Row = rows[0]
         return row
 
     # -- storage --------------------------------------------------------
 
+    def _object_path(self, path: str) -> str:
+        return f"/api/storage/buckets/{self.bucket}/objects/{_object_url(path)}"
+
     def upload(self, path: str, data: bytes, content_type: str) -> None:
+        name = path.rsplit("/", 1)[-1]
         response = self._send(
-            "POST",
-            f"/storage/v1/object/{self.bucket}/{_object_url(path)}",
-            content=data,
-            headers={"Content-Type": content_type, "x-upsert": "true"},
+            "PUT", self._object_path(path), files={"file": (name, data, content_type)}
         )
         self._check(response, "upload")
 
     def download(self, path: str) -> bytes | None:
-        response = self._send("GET", f"/storage/v1/object/{self.bucket}/{_object_url(path)}")
-        if response.status_code in (400, 404) and "not" in response.text.lower():
-            return None  # Storage reports a missing object as 400/404 "not found"
+        response = self._send("GET", self._object_path(path))
+        if response.status_code == 404:
+            return None
+        if response.is_redirect:
+            location = response.headers.get("location", "")
+            try:
+                response = self._cdn.get(location)
+            except httpx.HTTPError as exc:
+                raise GatewayError(f"InsForge download failed: {type(exc).__name__}") from None
         return self._check(response, "download").content
 
     def list_objects(self, prefix: str) -> list[str]:
-        prefix = prefix.strip("/")
+        base = prefix.strip("/") + "/"
         found: list[str] = []
-        pending = [""]
-        while pending:
-            sub = pending.pop()
-            offset = 0
-            while True:
-                response = self._send(
-                    "POST",
-                    f"/storage/v1/object/list/{self.bucket}",
-                    json={
-                        "prefix": f"{prefix}/{sub}".rstrip("/"),
-                        "limit": LIST_PAGE,
-                        "offset": offset,
-                        "sortBy": {"column": "name", "order": "asc"},
-                    },
-                )
-                entries = self._check(response, "list").json()
-                for entry in entries:
-                    name = f"{sub}{entry['name']}"
-                    if entry.get("id") is None:  # a "folder" (common prefix)
-                        pending.append(f"{name}/")
-                    else:
-                        found.append(name)
-                if len(entries) < LIST_PAGE:
-                    break
-                offset += LIST_PAGE
-        return sorted(found)
+        offset = 0
+        while True:
+            response = self._send(
+                "GET",
+                f"/api/storage/buckets/{self.bucket}/objects",
+                params={"prefix": base, "limit": str(LIST_PAGE), "offset": str(offset)},
+            )
+            page = self._check(response, "list").json().get("data", [])
+            found.extend(o["key"][len(base) :] for o in page if o["key"].startswith(base))
+            if len(page) < LIST_PAGE:
+                return sorted(found)
+            offset += LIST_PAGE

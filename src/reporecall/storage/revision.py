@@ -1,6 +1,6 @@
 """The cross-question log format, shared by every StorageBackend.
 
-Local vaults append these entries to `04_cross_questions.md`. The Supabase backend
+Local vaults append these entries to `04_cross_questions.md`. The cloud backend
 stores one `revision_notes` row per entry and renders the same document on read, so
 `read_vault`, the viewer parsers and the UI see identical Markdown everywhere.
 """

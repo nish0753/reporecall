@@ -73,6 +73,9 @@ pattern repeats.
   questions per section; resumes show the recall map and grill questions.
   Answers start hidden (click to reveal).
 
+- Local mode also has a `Connect AI` button. Its dialog shows stdio configs from
+  `GET /api/connect`: this machine's Python, `PYTHONPATH`, the vault directory and a
+  `PATH` that includes `mmdc`/`node`. No token is needed.
 - Cloud mode (Phase 4):
   - Signed out: a centered sign-in card (email and password, a toggle between
     Sign in and Sign up) on `bg-base`.

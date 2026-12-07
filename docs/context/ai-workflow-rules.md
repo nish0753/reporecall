@@ -43,8 +43,8 @@ Don't modify these unless explicitly asked:
 - `src/reporecall/prompts/vault_contract.md` format rules (`## Step N: <Title>`,
   `**Code:** \`path:line\``, the cross-question entry format). The Phase 3 UI
   parses them.
-- Applied Supabase migrations (Phase 4): add new migrations instead of editing
-  old ones.
+- Applied InsForge migrations (`migrations/`): add new migrations instead of
+  editing old ones.
 
 ## Keeping Docs in Sync
 

@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from reporecall.connect import local_mcp_launch
 from reporecall.storage.base import StorageBackend
 from reporecall.storage.paths import (
     FLAT_SPACES,
@@ -125,6 +126,11 @@ def create_app(
     @app.get("/api/health")
     def health() -> dict[str, Any]:
         return {"ok": True, "live": hub is not None}
+
+    @app.get("/api/connect")
+    def connect() -> dict[str, Any]:
+        """Launch settings for connecting an AI client to the local stdio MCP server."""
+        return local_mcp_launch(watch_root)
 
     @app.get("/api/vault/tree")
     def tree() -> dict[str, Any]:

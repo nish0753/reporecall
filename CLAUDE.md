@@ -22,7 +22,8 @@ uv run pytest -m network                               # opt-in: tests needing i
 uv run ruff check . && uv run ruff format --check .    # lint / format
 uv run python -m reporecall.cli mcp                    # stdio MCP server
 uv run python -m reporecall.cli ui                     # viewer on :8765 (serves ui/dist)
-uv run python -m reporecall.cli serve                  # hosted MCP (needs SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY)
+uv run python -m reporecall.cli serve                  # hosted server (INSFORGE_URL, INSFORGE_API_KEY, INSFORGE_ANON_KEY, REPORECALL_PUBLIC_URL)
+npx -y @insforge/cli db migrations up --all            # apply migrations/*.sql to the linked InsForge project
 cd ui && npm run build                                 # typecheck (tsc 7) + build UI
 cd ui && npm test                                      # vitest (pure helpers in src/lib)
 cd ui && npm run dev                                   # :5173, proxies /api to :8765
@@ -38,9 +39,10 @@ LLM API.
   as `(space, folder, relative path)`. Spaces are fixed: `projects`, `resume`,
   `handbooks`, `notes` (flat, folder `""`). `paths.py` validates every
   coordinate. `LocalStorageBackend` uses `~/.repo-vault` or
-  `$REPORECALL_VAULT_DIR`. `SupabaseStorageBackend(gateway, user_id)` (Phase 4) maps
-  folders, documents, `revision_notes` rows and the `vault-assets` bucket. The service
-  key bypasses RLS, so it adds `user_id` to every query itself. Cross-questions go
+  `$REPORECALL_VAULT_DIR`. `CloudStorageBackend(gateway, user_id)` (`storage/cloud.py`) maps
+  folders, documents, `revision_notes` rows and the `vault-assets` bucket on InsForge through
+  the `VaultGateway` protocol (`storage/gateway.py`, `HttpInsForgeGateway`). The InsForge API
+  key is an admin key that bypasses RLS, so it adds `user_id` to every query itself. Cross-questions go
   through `append_revision_note` (`storage/revision.py` is the shared format).
 - `harness/`: `cloner.py` (depth-1 clone or fetch, then
   `git diff --no-renames last_sha..HEAD` for incremental re-syncs),
@@ -77,19 +79,30 @@ LLM API.
   events bump per-file `ticks`, which make the open document refetch. Pure logic
   (routing, labels, "Just Added" tracking, `protectDunders`) lives in `src/lib/vault.ts`
   with tests.
-- `remote.py` (Phase 4): `create_remote_app(gateway, public_url=)` is the hosted
-  server. It uses the SDK's bearer auth with `SupabaseTokenVerifier` (SHA-256 of `rr_` tokens
-  in `mcp_tokens`). Tools get the user's storage from `get_access_token()`.
+- `remote.py` + `oauth.py`: `create_remote_app(gateway, identity, public_url=, login_secret=,
+  ui_dist=, ui_config=)` is the hosted server (Cloud Run). RepoRecall is its own OAuth 2.1
+  authorization server (`RepoRecallOAuthProvider`: DCR, PKCE, hashed single-use codes,
+  rotating `rr_` access/refresh tokens in `mcp_tokens`); `/login` checks users against
+  InsForge auth (`InsForgeIdentity`, incl. the 6-digit sign-up code). Manual `rr_` tokens still
+  work. Tools get the user's storage from `get_access_token().subject`. It also serves the
+  viewer at `/` and its public config at `/api/app-config`.
   `mcp_server.ServerMode` switches between local mode (clone cache, PDF paths) and cloud mode
   (an ephemeral clone, `get_code_slice` from raw GitHub, text-only resumes, public repos only).
 - `ui/src/data/`: a `DataSource` interface. `local.ts` uses the FastAPI API and SSE;
-  `cloud.ts` uses supabase-js through RLS and Realtime. Cloud mode turns on when the build
-  has `VITE_SUPABASE_URL`. `lib/parsing.ts` ports `web/parsing.py`; keep the two equal through
+  `cloud.ts` uses `@insforge/sdk` through RLS, signed URLs and the `vault:<user id>` realtime
+  channel. Cloud mode turns on when the build has `VITE_INSFORGE_URL` or `/api/app-config`
+  answers. `lib/parsing.ts` ports `web/parsing.py`; keep the two equal through
   `tests/fixtures/parsing/` (regenerate with `REPORECALL_UPDATE_FIXTURES=1`).
 - The clone cache `<vault>/.clones/<repo>` is local working state, not vault
   content. `get_code_slice` reads only from it.
+- `migrations/` holds the InsForge SQL (applied in order; never edit an applied one). See
+  `docs/deployment.md` for InsForge + Cloud Run.
 
 ## Gotchas
+
+- `.insforge/project.json` and `.env.local` hold the InsForge admin and anon keys. Both are
+  git-, docker- and gcloud-ignored; never print or commit them. The admin key belongs only
+  in Secret Manager / the server's environment, never in a `VITE_` var.
 
 - The repo lives in `~/Desktop`, where macOS flags `.venv` `.pth` files as
   hidden and Python skips them, so `import reporecall` can fail under `uv run`.

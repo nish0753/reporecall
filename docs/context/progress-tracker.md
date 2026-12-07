@@ -4,13 +4,16 @@ Update this file after every meaningful implementation change.
 
 ## Current Phase
 
-- Phases 1–4 are built (Phase 3 committed as `8103d28`). Phase 4 has offline tests
-  only and is waiting for a live deployment (`docs/deployment.md`).
+- Phases 1–4 are committed and pushed to GitHub (`nish0753/reporecall`). Phase 5
+  (InsForge + OAuth + Cloud Run) is built and verified live; unit 6 (connecting
+  real chatbots) needs the user's own accounts.
 
 ## Current Goal
 
-- Phase 4: cloud deployment (Supabase auth/DB/storage/realtime, remote MCP over
-  streamable-http, Docker, deployment checklist).
+- Phase 5: the cloud backend runs on InsForge (project `reporecall`,
+  ap-southeast), with an OAuth 2.1 login so any chatbot that supports remote MCP
+  can connect (account first, then connect), all hosted on one Cloud Run
+  service.
 
 ## Completed
 
@@ -141,29 +144,104 @@ Update this file after every meaningful implementation change.
     against a real project, plus the Docker build. Run `docs/deployment.md`
     step 4.
 
+- Local Connect AI (2026-12-07):
+  - `connect.py` and `GET /api/connect` return the stdio launch settings.
+  - `LocalConnectModal` gives Claude Code, Claude Desktop, Cursor and Gemini CLI
+    configs, shell-quoted.
+  - `ConfigTabs` and `Modal` are shared with the cloud dialog.
+  - Reason: the user expected the button in local mode too.
+
+## Phase 5 (2026-12-07): done
+
+Units 1–5 are complete; each ended with tests green (Python 162, vitest 24, lint clean).
+
+1. **InsForge schema** (`migrations/20261207150520_init-vault.sql`, fixed by
+   `20261207151030_fix-vault-notify.sql`):
+   - tables `folders`, `documents`, `revision_notes`, `mcp_tokens` (now with
+     `kind`, `client_id`, `scopes`, `expires_at`), `oauth_clients`, `oauth_codes`;
+     refresh tokens are `mcp_tokens` rows, so no separate table;
+   - RLS, private bucket `vault-assets` with path-scoped SELECT, and restrictive
+     policies that block user writes to the bucket;
+   - `vault:<user id>` realtime channel with triggers and channel RLS.
+
+   Verified live with two throwaway users:
+   - The admin key bypasses RLS.
+   - Users see only their own rows.
+   - Users can't write vault tables, mint OAuth-kind tokens, read OAuth tables,
+     read another user's assets or plant files in another user's prefix.
+2. **Gateway:** `storage/gateway.py` (`VaultGateway`, `HttpInsForgeGateway`) and
+   `storage/cloud.py` (`CloudStorageBackend`). The tool chain was verified live:
+   documents, cross-questions, PNG round trip (download follows the CDN
+   redirect), and realtime messages published.
+3. **OAuth:** `oauth.py`, wired in `remote.py`. Discovery, DCR, PKCE, a signed
+   login request, `/login` with sign-in / sign-up / email code, single-use codes,
+   rotating tokens and grant revocation. Verified live by running
+   `reporecall serve` against InsForge: register → authorize → login → token →
+   tool call; wrong password rejected; sign-up asks for the code.
+4. **UI on `@insforge/sdk`:** sign-up first, email code, vault, realtime, and a
+   Connect AI dialog (server URL, per-chatbot steps, connected apps with
+   Disconnect, and personal tokens under a disclosure). Config comes from
+   `/api/app-config` at runtime. supabase-js is removed. Verified live in
+   headless Chrome: sign-in, vault, cross-questions, "Realtime Connected", and
+   the connected app listed.
+5. **Cloud Run:** a UI build stage in the `Dockerfile`; `.gcloudignore`
+   and `.dockerignore` exclude `.insforge/` and `.env*`; the admin key is in
+   Secret Manager (`insforge-api-key`). The service is `reporecall` in
+   `us-central1` (`asia-southeast1` refused it: "quota exceeded"), at
+   https://reporecall-782729728992.us-central1.run.app. `docs/deployment.md` is
+   rewritten. Verified live on the deployed URL:
+   - OAuth discovery, DCR, and login redirecting to claude.ai's callback;
+   - `read_vault`, `ingest_repo` (markupsafe: 12 files, 100 symbols),
+     `get_code_slice` from GitHub raw, and `render_diagram_png` (Chromium in
+     the container);
+   - the viewer and `/api/app-config` (public values only).
+   - `/healthz` is swallowed by Cloud Run's front end, so `/health` was added.
+
 ## In Progress
 
-- None. Phase 4 is waiting for a live deployment.
+- None.
 
 ## Next Up
 
-- Deploy following `docs/deployment.md` and run its verification checklist;
-  record the results here.
-- Possible follow-ups (open questions): OAuth for web-chat clients; Q&A on
-  notes.
+- **Unit 6 (needs the user):** connect claude.ai (custom connector), ChatGPT
+  (developer mode) and Gemini CLI to the deployed URL, ingest a repo, and watch
+  it in the viewer. Record the results here.
+- Delete the throwaway `rr-probe-*@example.com` users from InsForge once live
+  checks are done.
+- Later: Q&A on notes (open question).
 
 ## Open Questions
 
-- Web-chat clients (claude.ai custom connectors, ChatGPT connectors) require
-  OAuth or no auth. They can't send a static bearer header. Phase 4 targets
-  clients that accept headers: Claude Code, Claude Desktop through
-  `mcp-remote`, Cursor and Gemini CLI. Should OAuth (Supabase as the
-  authorization server) follow as a later phase?
+- Phase 5: which chatbots can connect?
+  - claude.ai: custom connectors (OAuth + DCR).
+  - ChatGPT: developer-mode connectors, on paid plans.
+  - Gemini: Gemini CLI. The Gemini web app has no confirmed custom remote MCP
+    support.
+  - z.ai chat: no custom connector found; API-level MCP only.
+
+  Re-check these at unit 6. Note: the SDK's `/revoke` form requires a
+  `client_secret` field even for public clients, so some clients may get a 400
+  when revoking. Disconnecting in the viewer always works.
+- Viewer sessions: the InsForge SDK keeps its refresh cookie on the InsForge
+  domain, so browsers that block third-party cookies sign users out on reload.
+  A same-origin refresh proxy on the Cloud Run service would fix this if it
+  becomes a problem.
+- InsForge's own OAuth server is platform-level ("Sign in with InsForge", with
+  pre-registered clients). That's why RepoRecall runs its own MCP
+  authorization server and uses InsForge only for identity.
 
 - `save_revision_note` currently refuses the flat `notes` space. Should notes
   support appended Q&A?
 
 ## Resolved Decisions (2026-12-07)
+
+- **Backend: InsForge** (user). It replaces Supabase for the database, auth,
+  storage and realtime. Supabase code and migration removed.
+- **Hosting: Google Cloud Run** (user), one service in `us-central1`, because the
+  project's `asia-southeast1` quota refused it.
+- **Account first, then connect** (user). Chatbots sign in through RepoRecall's
+  own OAuth server (InsForge identity underneath); InsForge's own OAuth is
+  platform-level only.
 
 - **Private repos:** supported through an optional `GITHUB_TOKEN` env var.
   Public repos need no config. The token must never appear in

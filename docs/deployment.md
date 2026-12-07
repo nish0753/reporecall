@@ -1,133 +1,103 @@
-# Deploying RepoRecall to the cloud (free tier)
+# Deploying RepoRecall (InsForge + Google Cloud Run)
 
-This guide puts RepoRecall on three free services:
+The hosted setup has two parts:
 
-| Piece | Service | What runs there |
-| --- | --- | --- |
-| Database, sign-in, files, live updates | Supabase | The tables in `supabase/migrations/001_init.sql`, the `vault-assets` bucket, email sign-in and Realtime |
-| Remote MCP server | Hugging Face Spaces or Render | The `Dockerfile`, which runs `reporecall serve` |
-| Web viewer | Vercel | The `ui/` app in cloud mode |
+- **InsForge** (backend): accounts (email + password with a 6-digit email code), the vault
+  tables with row-level security, the private `vault-assets` bucket, and realtime change
+  events.
+- **One Cloud Run service** (`reporecall serve`): the MCP endpoint `/mcp`, the OAuth 2.1
+  endpoints and `/login` page that chatbots use, and the web viewer at `/`. All of it is on one
+  HTTPS origin.
 
-Work through the steps in order. Each step gives you a value that a later step needs.
+Users create an account first (on the viewer or on the login page a chatbot opens), then
+connect their chatbot with the server URL. Chatbots that support remote MCP with OAuth, such as
+claude.ai, ChatGPT developer mode, Claude Code and Gemini CLI, sign in through `/login`. Clients
+that can only send a header use a personal `rr_` token from **Connect AI**.
 
-> **Secrets.** `SUPABASE_SERVICE_ROLE_KEY` bypasses row-level security (RLS). Put it only
-> in the MCP server's secret settings. Never put it in Vercel, a `VITE_*` variable, git or a
-> chat. The viewer gets only the anon key, which RLS limits to the signed-in user's own rows.
+## 1. InsForge
 
-## 1. Supabase
+Link the project once (`npx -y @insforge/cli login`, then `create` or `link`). That writes
+`.insforge/project.json`, which is git-ignored because it holds the project admin key.
 
-1. Create a project at [supabase.com](https://supabase.com) on the free plan. Pick the
-   region closest to you.
-2. Open **SQL Editor → New query**, paste all of `supabase/migrations/001_init.sql`, and click
-   **Run**. It should finish without errors. Check that:
-   - **Table Editor** lists `mcp_tokens`, `folders`, `documents` and `revision_notes`, each
-     marked **RLS enabled**;
-   - **Storage** lists a private bucket named `vault-assets`.
-3. Open **Authentication → Sign In / Providers** and make sure **Email** is enabled. Leave
-   "Confirm email" on, so each new account has to confirm its address.
-4. Open **Project Settings → API** and note three values:
-   - **Project URL**: this is `SUPABASE_URL`;
-   - **anon public** key: this is `VITE_SUPABASE_ANON_KEY`, and it's safe in the browser;
-   - **service_role** key: this is `SUPABASE_SERVICE_ROLE_KEY`, and it's secret.
-5. (Optional) Open **Database → Publications → supabase_realtime** and confirm that `folders`,
-   `documents` and `revision_notes` are listed. The migration adds them.
+```bash
+npx -y @insforge/cli storage create-bucket vault-assets --private
+npx -y @insforge/cli db migrations up --all          # applies migrations/*.sql in order
+```
 
-## 2. Remote MCP server
+The migrations create `folders`, `documents`, `revision_notes`, `mcp_tokens`,
+`oauth_clients` and `oauth_codes`. They also add the RLS policies, the storage policies on
+`vault-assets` (users read only `<their id>/…`, and only the server writes), and the
+`vault:<user id>` realtime channel with its triggers. Never edit an applied migration; add a new
+one (`db migrations new <name>`).
 
-Pick one host. Hugging Face Spaces stays awake much longer on the free tier. Render's free
-tier sleeps after about 15 idle minutes and then takes about a minute to wake.
+Auth settings live in `insforge.toml` (`config export` / `config plan` / `config apply`). By
+default sign-up needs email verification by code, and that's what the login page and viewer
+expect.
 
-### Option A: Hugging Face Spaces (Docker)
+## 2. Cloud Run
 
-1. Go to **New Space**, choose the **Docker** SDK and a **Blank** template. Make the Space
-   **Private** if you like. The MCP endpoint still works, because clients authenticate with
-   your RepoRecall token.
-2. Push this repository to the Space's git repo. The Space repo needs a `README.md` that
-   starts with this front matter (add it to the Space's copy of the README):
+Live service: `https://reporecall-782729728992.us-central1.run.app` (project
+`cohesive-photon-506109-r9`). `asia-southeast1` refused new services on this project
+("quota exceeded"), so it runs in `us-central1`; the source build's image still lives in the
+`asia-southeast1` Artifact Registry.
 
-   ```yaml
-   ---
-   title: RepoRecall MCP
-   sdk: docker
-   app_port: 7860
-   ---
-   ```
+Create the admin key secret once. This pipes it from the local file, so it is never printed:
 
-3. Under **Settings → Variables and secrets**, add:
-   - secret `SUPABASE_URL`;
-   - secret `SUPABASE_SERVICE_ROLE_KEY`;
-   - variable `REPORECALL_PUBLIC_URL` set to `https://<user>-<space>.hf.space`.
-4. Wait for the build to finish (it takes several minutes the first time, because of
-   Chromium and mermaid-cli). Then check that
-   `https://<user>-<space>.hf.space/healthz` returns `{"ok":true}`.
-5. Your MCP URL is `https://<user>-<space>.hf.space/mcp`.
+```bash
+python3 -c "import json,sys;sys.stdout.write(json.load(open('.insforge/project.json'))['api_key'])" \
+  | gcloud secrets create insforge-api-key --replication-policy=automatic --data-file=-
+gcloud secrets add-iam-policy-binding insforge-api-key \
+  --member="serviceAccount:<PROJECT_NUMBER>-compute@developer.gserviceaccount.com" \
+  --role=roles/secretmanager.secretAccessor
+```
 
-### Option B: Render
+Deploy from source. Cloud Build builds the `Dockerfile`, and `.gcloudignore` keeps `.env*` and
+`.insforge/` out of the upload:
 
-1. Go to **New → Web Service**, connect the repository and choose **Docker** as the runtime.
-   Pick the **Free** instance type.
-2. Add these environment variables: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and
-   `REPORECALL_PUBLIC_URL=https://<service>.onrender.com`. Render sets `PORT` itself.
-3. Set **Health Check Path** to `/healthz`.
-4. Once it deploys, your MCP URL is `https://<service>.onrender.com/mcp`.
+```bash
+gcloud run deploy reporecall --source . --region us-central1 --allow-unauthenticated \
+  --memory 2Gi --cpu 1 --min-instances 0 --max-instances 3 --timeout 300 \
+  --set-env-vars "INSFORGE_URL=<oss_host>,INSFORGE_ANON_KEY=<anon key>,REPORECALL_PUBLIC_URL=https://reporecall-<PROJECT_NUMBER>.us-central1.run.app" \
+  --set-secrets "INSFORGE_API_KEY=insforge-api-key:latest"
+```
 
-## 3. Web viewer on Vercel
+| Variable | Secret? | Purpose |
+|---|---|---|
+| `INSFORGE_URL` | no | The project's API base (`oss_host`) |
+| `INSFORGE_ANON_KEY` | no (public) | Sign-up and sign-in from `/login`; handed to the viewer at `/api/app-config` |
+| `INSFORGE_API_KEY` | **yes** (Secret Manager) | Admin key for vault reads and writes; bypasses RLS, so the server scopes every query to the token owner |
+| `REPORECALL_PUBLIC_URL` | no | The public HTTPS origin: the OAuth issuer, and the base of `/mcp` and `/login` |
+| `REPORECALL_LOGIN_SECRET` | optional | Signs pending login requests; derived from the admin key when unset |
 
-1. Go to **Add New → Project** and import the repository.
-2. Set **Root Directory** to `ui`. Leave "Include files outside the root directory" on,
-   because the parser tests read `tests/fixtures/`. The framework preset is **Vite**, the
-   build command is `npm run build` and the output directory is `dist`.
-3. Add these environment variables (Production and Preview):
-   - `VITE_SUPABASE_URL`: the Supabase project URL;
-   - `VITE_SUPABASE_ANON_KEY`: the anon public key;
-   - `VITE_REPORECALL_MCP_URL`: the MCP URL from step 2, ending in `/mcp`.
-4. Deploy, and note the site URL, for example `https://reporecall.vercel.app`.
-5. Back in Supabase, open **Authentication → URL Configuration**. Set **Site URL** to the
-   Vercel URL and add it under **Redirect URLs**, so confirmation emails link back to the
-   viewer.
+`REPORECALL_UI_DIST` is set in the image. The viewer gets its InsForge URL and anon key at
+runtime, so the image holds no keys.
 
-## 4. Verify the deployment
+Mermaid diagrams render with Chromium inside the container, which is why the service has 2 GiB
+of memory. Ingest clones go to `/tmp`, which is in-memory on Cloud Run, and are deleted after
+every ingest.
 
-Do each check, in order:
+## 3. Verify
 
-1. **Unauthenticated requests are rejected.** This should print `401`:
-
-   ```bash
-   curl -s -o /dev/null -w "%{http_code}\n" -X POST https://<mcp-host>/mcp \
-     -H 'content-type: application/json' -d '{}'
-   ```
-
-2. **Sign-up works.** Open the Vercel URL, sign up, confirm the email, then sign in. The top
-   bar should show **Realtime Connected**.
-3. **Token and client setup work.** Click **Connect AI**, then **Generate token**, and copy
-   the token (it's shown only once). Copy the Claude Code command (or another client's
-   config) and run or paste it.
-4. **Ingest and live sync work.** In your AI client, say "Ingest
-   https://github.com/pallets/markupsafe and build my revision vault." Check that:
-   - the project appears in the viewer without a reload;
-   - code pills open GitHub at the ingested commit;
-   - diagrams load (they're served through signed URLs).
-5. **Cross-questions update live.** Ask the client to save a practice Q&A. It should appear
-   on `04_cross_questions.md` with the **Just Added via MCP** badge.
-6. **Users are isolated.** Sign up a second account in a private window and generate its own
-   token. Check that:
-   - its vault is empty;
-   - its token can't read or write the first account's project (`read_vault` lists nothing
-     of the first user's);
-   - in the Supabase Table Editor, every row's `user_id` matches the account that wrote it.
-7. **Revocation works.** Revoke a token in **Connect AI**. The client's next call should
-   fail with 401.
+1. `GET /health` returns `{"ok": true}` (Cloud Run's front end intercepts `/healthz`), and `POST /mcp` without a token returns 401 with a
+   `WWW-Authenticate` header that names the resource metadata.
+2. `GET /.well-known/oauth-authorization-server` lists the `registration_endpoint` and `S256`.
+3. Open `/` and create an account. Confirm the emailed code. The (empty) vault appears, and the
+   status pill reads **Realtime connected**.
+4. claude.ai → Settings → Connectors → Add custom connector → paste `<url>/mcp` → Connect →
+   sign in. Ask Claude to ingest a small public repo. Files appear in the viewer live.
+5. The connector shows up in **Connect AI → Connected apps**. Disconnecting it there revokes its
+   tokens, and the next tool call returns 401.
+6. A second account sees none of the first account's files, assets or realtime events.
 
 ## Operations
 
-- **A leaked token:** revoke it in Connect AI. Supabase stores only its SHA-256 hash.
-- **A leaked service-role key:** rotate it in Supabase (**Project Settings → API**), then
-  update the MCP host's secret.
-- **Limits:** the cloud supports public GitHub repos only, takes resumes as text only (no
-  file paths), and keeps no clone. Every ingest clones into a temporary directory, which is
-  deleted afterwards.
-- **Free-tier pausing:** Supabase pauses free projects after a week without activity. Resume
-  the project from its dashboard.
-- **Web chat clients:** claude.ai and ChatGPT connectors need OAuth and can't send a bearer
-  header. Use Claude Code, Claude Desktop (through `mcp-remote`), Cursor or Gemini CLI (see
-  the Open Questions in `docs/context/progress-tracker.md`).
+- **Logs:** `gcloud run services logs read reporecall --region us-central1`. httpx request
+  logs are off because their URLs carry user ids.
+- **Rotate the admin key:** `npx -y @insforge/cli secrets rotate api-key`, then
+  `gcloud secrets versions add insforge-api-key --data-file=-` (piped as above), then redeploy.
+  Rotating it also expires pending login pages unless `REPORECALL_LOGIN_SECRET` is set.
+- **Cost:** Cloud Run scales to zero; expect a cold start of a few seconds after idle periods.
+  The InsForge free tier pauses a project after a week of inactivity.
+- **Sessions in the viewer:** the InsForge SDK keeps the refresh token in an httpOnly cookie
+  on the InsForge domain. Browsers that block third-party cookies make users sign in again
+  after a reload. Chatbot connections aren't affected, because they use RepoRecall's own tokens.

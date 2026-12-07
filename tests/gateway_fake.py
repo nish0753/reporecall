@@ -1,4 +1,4 @@
-"""An in-memory SupabaseGateway with the migration's unique keys and defaults."""
+"""An in-memory VaultGateway with the migration's unique keys and defaults."""
 
 from __future__ import annotations
 
@@ -7,17 +7,19 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from reporecall.storage.supabase_gateway import Filters, Row, SupabaseError
+from reporecall.storage.gateway import Filters, GatewayError, Row
 
 UNIQUE_KEYS: dict[str, tuple[tuple[str, ...], ...]] = {
     "folders": (("user_id", "space", "name"),),
     "documents": (("folder_id", "filename"),),
     "mcp_tokens": (("token_hash",),),
     "revision_notes": (),
+    "oauth_clients": (("client_id",),),
+    "oauth_codes": (("code_hash",),),
 }
 
 
-class FakeSupabaseGateway:
+class FakeGateway:
     """In-memory tables and bucket with the migration's unique keys and defaults."""
 
     def __init__(self) -> None:
@@ -49,8 +51,14 @@ class FakeSupabaseGateway:
 
     def _defaults(self, table: str, row: Row) -> Row:
         out = {"id": str(uuid.uuid4()), **row}
-        stamp = "created_at" if table in ("revision_notes", "mcp_tokens") else "updated_at"
-        out.setdefault(stamp, self._now())
+        if table in ("folders", "documents"):
+            out.setdefault("updated_at", self._now())
+        elif table != "oauth_codes":
+            out.setdefault("created_at", self._now())
+        if table == "mcp_tokens":
+            out.setdefault("kind", "manual")
+            out.setdefault("expires_at", None)
+            out.setdefault("last_used_at", None)
         return out
 
     def _conflict(self, table: str, row: Row, keys: tuple[str, ...]) -> Row | None:
@@ -63,7 +71,7 @@ class FakeSupabaseGateway:
         self.calls.append(("insert", table, dict(row)))
         for keys in UNIQUE_KEYS[table]:
             if self._conflict(table, row, keys):
-                raise SupabaseError(f"duplicate key on {table}{keys}")
+                raise GatewayError(f"duplicate key on {table}{keys}")
         stored = self._defaults(table, row)
         self.tables[table].append(stored)
         return copy.deepcopy(stored)
@@ -86,6 +94,12 @@ class FakeSupabaseGateway:
         for row in self.tables[table]:
             if self._matches(row, filters):
                 row.update(values)
+
+    def delete(self, table: str, filters: Filters) -> list[Row]:
+        self.calls.append(("delete", table, dict(filters)))
+        gone = [r for r in self.tables[table] if self._matches(r, filters)]
+        self.tables[table] = [r for r in self.tables[table] if not self._matches(r, filters)]
+        return copy.deepcopy(gone)
 
     def upload(self, path: str, data: bytes, content_type: str) -> None:
         self.calls.append(("upload", path, {}))

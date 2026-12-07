@@ -1,6 +1,6 @@
 // Local mode: the read-only FastAPI viewer API (src/reporecall/web_server.py) and its SSE stream.
 
-import { ApiError, type CodeSnippet, type Doc, type Space, type Tree, type VaultEvent } from "../api";
+import { ApiError, type CodeSnippet, type Doc, type McpLaunch, type Space, type Tree, type VaultEvent } from "../api";
 import { assetUrl } from "../lib/vault";
 import type { DataSource, LiveStatus } from "./source";
 
@@ -33,6 +33,8 @@ export const localSource: DataSource = {
     const q = new URLSearchParams({ repo, path, start: String(start), end: String(end) });
     return getJson<CodeSnippet>(`/api/vault/code?${q}`);
   },
+
+  localLaunch: () => getJson<McpLaunch>("/api/connect"),
 
   assetUrl: (space, folder, path, download = false) =>
     Promise.resolve(assetUrl(space, folder, path, download)),

@@ -1,8 +1,8 @@
 // The one interface components use for vault data. `local.ts` talks to the FastAPI viewer
-// (`reporecall ui`); `cloud.ts` reads Supabase directly through RLS (Phase 4).
+// (`reporecall ui`); `cloud.ts` reads InsForge directly through RLS.
 
 import { createContext, useContext } from "react";
-import type { CodeSnippet, Doc, Space, Tree, VaultEvent } from "../api";
+import type { CodeSnippet, Doc, McpLaunch, Space, Tree, VaultEvent } from "../api";
 
 export type LiveStatus = "connecting" | "live" | "offline";
 
@@ -15,6 +15,8 @@ export interface DataSource {
   fetchCode(repo: string, path: string, start: number, end: number): Promise<CodeSnippet>;
   /** A URL for a binary vault file (diagram, PDF). Cloud URLs are short-lived signed URLs. */
   assetUrl(space: Space, folder: string, path: string, download?: boolean): Promise<string>;
+  /** Local mode: how an AI client launches this machine's MCP server. Cloud: null. */
+  localLaunch(): Promise<McpLaunch | null>;
   /**
    * Live changes. Events without `filename` mean "something changed; reload the tree".
    * Returns an unsubscribe function.

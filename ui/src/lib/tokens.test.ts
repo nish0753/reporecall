@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clientConfigs, generateToken, sha256Hex, TOKEN_PREFIX } from "./tokens";
+import { chatbotGuides, clientConfigs, generateToken, sha256Hex, TOKEN_PREFIX } from "./tokens";
 
 describe("tokens", () => {
   it("generates rr_ tokens the server accepts (24-128 chars)", () => {
@@ -26,5 +26,44 @@ describe("tokens", () => {
     );
     expect(JSON.parse(configs[2].snippet).mcpServers.reporecall.headers.Authorization).toBe("Bearer rr_abc");
     expect(JSON.parse(configs[1].snippet).mcpServers.reporecall.env.AUTH_HEADER).toBe("Bearer rr_abc");
+  });
+});
+
+describe("chatbot guides", () => {
+  it("gives every OAuth client the server URL and no token", () => {
+    const guides = chatbotGuides("https://rr.example/mcp");
+    expect(guides.map((g) => g.id)).toEqual(["claude", "chatgpt", "claude-code", "gemini"]);
+    for (const g of guides) {
+      expect(g.steps.join(" ")).toContain("https://rr.example/mcp");
+      expect(g.steps.join(" ")).not.toContain(TOKEN_PREFIX);
+    }
+  });
+});
+
+describe("local client configs", () => {
+  const launch = {
+    command: "/Users/me/My Projects/RepoRecall/.venv/bin/python",
+    args: ["-m", "reporecall.cli", "mcp"],
+    env: { PYTHONPATH: "/Users/me/My Projects/RepoRecall/src", REPORECALL_VAULT_DIR: "/Users/me/.repo-vault" },
+    mmdc_found: true,
+  };
+
+  it("quotes paths with spaces in the Claude Code command", async () => {
+    const { localClientConfigs, shellQuote } = await import("./tokens");
+    expect(shellQuote("a b")).toBe("'a b'");
+    expect(shellQuote("it's")).toBe("'it'\\''s'");
+    expect(shellQuote("/plain/path")).toBe("/plain/path");
+    const cmd = localClientConfigs(launch)[0].snippet;
+    expect(cmd).toContain("claude mcp add reporecall");
+    expect(cmd).toContain("-e 'PYTHONPATH=/Users/me/My Projects/RepoRecall/src'");
+    expect(cmd).toContain("-- '/Users/me/My Projects/RepoRecall/.venv/bin/python' -m reporecall.cli mcp");
+  });
+
+  it("uses the stdio command/args/env shape for JSON clients", async () => {
+    const { localClientConfigs } = await import("./tokens");
+    for (const c of localClientConfigs(launch).slice(1)) {
+      const server = JSON.parse(c.snippet).mcpServers.reporecall;
+      expect(server).toEqual({ command: launch.command, args: launch.args, env: launch.env });
+    }
   });
 });

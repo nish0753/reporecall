@@ -1,8 +1,9 @@
-// Cloud mode: read the signed-in user's vault straight from Supabase. RLS limits every query
-// to their own rows (SELECT only), assets come from signed URLs, and Realtime replaces SSE.
-// Layout: supabase/migrations/001_init.sql and src/reporecall/storage/supabase.py.
+// Cloud mode: read the signed-in user's vault straight from InsForge. RLS limits every query
+// to their own rows (SELECT only), assets come from signed URLs, and InsForge Realtime (the
+// per-user `vault:<user id>` channel fed by database triggers) replaces SSE.
+// Layout: migrations/*.sql and src/reporecall/storage/cloud.py.
 
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { InsForgeClient } from "@insforge/sdk";
 import {
   ApiError,
   SPACES,
@@ -51,13 +52,20 @@ async function selectAll<T>(page: (from: number, to: number) => Page): Promise<T
   }
 }
 
-export function createCloudSource(client: SupabaseClient, userId: string): DataSource {
-  // folder id → coordinates, refreshed by every tree load; used to place Realtime events.
-  const folders = new Map<string, { space: Space; name: string }>();
+/** What the `notify_vault_change` trigger publishes: coordinates only, never content. */
+interface VaultMessage {
+  table?: string;
+  space?: string;
+  folder?: string;
+  filename?: string | null;
+}
+
+export function createCloudSource(client: InsForgeClient, userId: string): DataSource {
+  const db = client.database;
   const signed = new Map<string, { url: string; at: number }>();
 
   async function folderRow(space: Space, folder: string): Promise<FolderRow> {
-    const { data, error } = await client
+    const { data, error } = await db
       .from("folders")
       .select(FOLDER_COLUMNS)
       .eq("space", space)
@@ -71,30 +79,26 @@ export function createCloudSource(client: SupabaseClient, userId: string): DataS
   async function fetchTree(): Promise<Tree> {
     const [folderRows, docRows, noteRows] = await Promise.all([
       selectAll<FolderRow>((a, b) =>
-        client
-          .from("folders")
-          .select(FOLDER_COLUMNS)
-          .order("id")
-          .range(a, b),
+        db.from("folders").select(FOLDER_COLUMNS).order("id").range(a, b),
       ),
       selectAll<{ folder_id: string; filename: string }>((a, b) =>
-        client.from("documents").select("folder_id,filename").order("id").range(a, b),
+        db.from("documents").select("folder_id,filename").order("id").range(a, b),
       ),
       selectAll<{ folder_id: string }>((a, b) =>
-        client.from("revision_notes").select("folder_id").order("id").range(a, b),
+        db.from("revision_notes").select("folder_id").order("id").range(a, b),
       ),
     ]);
 
-    folders.clear();
     const files = new Map<string, Set<string>>();
+    const spaceOf = new Map<string, Space>();
     for (const f of folderRows) {
-      folders.set(f.id, { space: f.space, name: f.name });
+      spaceOf.set(f.id, f.space);
       files.set(f.id, new Set(f.manifest_version !== null && f.space === "projects" ? [MANIFEST] : []));
     }
     for (const d of docRows) files.get(d.folder_id)?.add(d.filename);
     for (const n of noteRows) {
-      const f = folders.get(n.folder_id);
-      if (f && f.space !== "notes") files.get(n.folder_id)?.add(CROSS_QUESTIONS);
+      const space = spaceOf.get(n.folder_id);
+      if (space && space !== "notes") files.get(n.folder_id)?.add(CROSS_QUESTIONS);
     }
 
     const spaces: SpaceNode[] = SPACES.map((space) => {
@@ -126,13 +130,13 @@ export function createCloudSource(client: SupabaseClient, userId: string): DataS
   async function readContent(space: Space, folder: string, path: string): Promise<string> {
     const row = await folderRow(space, folder);
     if (space === "projects" && path === MANIFEST) {
-      const { data, error } = await client.from("folders").select("manifest_json").eq("id", row.id).single();
+      const { data, error } = await db.from("folders").select("manifest_json").eq("id", row.id).single();
       if (error || !data?.manifest_json) throw new ApiError(404, `No manifest for ${folder}`);
       return JSON.stringify(data.manifest_json, null, 2) + "\n";
     }
     if (path === CROSS_QUESTIONS && space !== "notes") {
       const rows = await selectAll<RevisionRow>((a, b) =>
-        client
+        db
           .from("revision_notes")
           .select("created_at,step_ref,question,answer")
           .eq("folder_id", row.id)
@@ -141,7 +145,7 @@ export function createCloudSource(client: SupabaseClient, userId: string): DataS
       );
       if (rows.length) return renderCrossQuestions(folder, rows);
     }
-    const { data, error } = await client
+    const { data, error } = await db
       .from("documents")
       .select("content_md")
       .eq("folder_id", row.id)
@@ -166,47 +170,48 @@ export function createCloudSource(client: SupabaseClient, userId: string): DataS
       return Promise.reject(new ApiError(501, "Inline source isn't available in the cloud; use the GitHub link."));
     },
 
-    async assetUrl(space, folder, path, download = false) {
+    localLaunch: () => Promise.resolve(null),
+
+    async assetUrl(space, folder, path) {
       const key = `${userId}/${space}/${folder || "_"}/${path}`;
-      const cacheKey = `${key}|${download}`;
-      const hit = signed.get(cacheKey);
+      const hit = signed.get(key);
       if (hit && Date.now() - hit.at < SIGNED_URL_REUSE_MS) return hit.url;
-      const { data, error } = await client.storage
-        .from(BUCKET)
-        .createSignedUrl(key, SIGNED_URL_TTL_S, download ? { download: true } : undefined);
+      const { data, error } = await client.storage.from(BUCKET).createSignedUrl(key, SIGNED_URL_TTL_S);
       if (error || !data) throw new ApiError(404, error?.message ?? "Asset not found");
-      signed.set(cacheKey, { url: data.signedUrl, at: Date.now() });
+      signed.set(key, { url: data.signedUrl, at: Date.now() });
       return data.signedUrl;
     },
 
     subscribe(onEvent: (event: VaultEvent) => void, onStatus: (status: LiveStatus) => void) {
-      const emit = async (folderId: string | undefined, filename: string | undefined) => {
-        if (folderId && !folders.has(folderId)) await fetchTree().catch(() => undefined);
-        const where = folderId ? folders.get(folderId) : undefined;
+      const rt = client.realtime;
+      const channel = `vault:${userId}`;
+      const handle = (op: string) => (message: VaultMessage) => {
         const timestamp = new Date().toISOString();
-        if (!where || filename === undefined) onEvent({ event: "tree_changed", timestamp });
-        else onEvent({ event: "file_updated", space: where.space, folder: where.name, filename, timestamp });
+        const space = SPACES.find((s) => s === message.space);
+        let filename = message.filename ?? undefined;
+        if (message.table === "folders" && op === "update" && space === "projects") filename = MANIFEST;
+        if (!space || message.folder === undefined || !filename || op === "delete") {
+          onEvent({ event: "tree_changed", timestamp });
+        } else {
+          onEvent({ event: "file_updated", space, folder: message.folder, filename, timestamp });
+        }
       };
-      const filter = `user_id=eq.${userId}`;
-      type Payload = { new: Record<string, unknown> | null };
-      const str = (v: unknown) => (typeof v === "string" ? v : undefined);
-      const channel = client
-        .channel(`vault-${userId}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "documents", filter }, (p: Payload) =>
-          void emit(str(p.new?.folder_id), str(p.new?.filename)),
-        )
-        .on("postgres_changes", { event: "*", schema: "public", table: "revision_notes", filter }, (p: Payload) =>
-          void emit(str(p.new?.folder_id), p.new ? CROSS_QUESTIONS : undefined),
-        )
-        .on("postgres_changes", { event: "*", schema: "public", table: "folders", filter }, (p: Payload) =>
-          void emit(str(p.new?.id), p.new?.space === "projects" ? MANIFEST : undefined),
-        )
-        .subscribe((status) => {
-          if (status === "SUBSCRIBED") onStatus("live");
-          else if (status === "CLOSED") onStatus("offline");
-          else onStatus("connecting");
-        });
-      return () => void client.removeChannel(channel);
+      const handlers = ["insert", "update", "delete"].map((op) => [op, handle(op)] as const);
+      const live = () => onStatus("live");
+      const offline = () => onStatus("offline");
+      for (const [op, fn] of handlers) rt.on<VaultMessage>(op, fn);
+      rt.on("connect", live);
+      rt.on("disconnect", offline);
+      rt.on("connect_error", offline);
+      onStatus("connecting");
+      void rt.subscribe(channel).then((res) => onStatus(res.ok ? "live" : "offline"));
+      return () => {
+        for (const [op, fn] of handlers) rt.off<VaultMessage>(op, fn);
+        rt.off("connect", live);
+        rt.off("disconnect", offline);
+        rt.off("connect_error", offline);
+        rt.unsubscribe(channel);
+      };
     },
   };
 }

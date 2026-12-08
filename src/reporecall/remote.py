@@ -1,4 +1,4 @@
-"""Hosted MCP server: streamable HTTP, OAuth 2.1 (or manual bearer tokens), InsForge storage.
+"""Hosted MCP server: streamable HTTP, OAuth 2.1 (or manual bearer tokens), Supabase storage.
 
 Chatbots (claude.ai, ChatGPT, ...) discover the OAuth endpoints, register themselves and
 send the user through `/login` (see `oauth.py`). Clients that send a header can use a
@@ -17,6 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+import anyio
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.mcpserver.exceptions import ToolError
@@ -31,15 +32,15 @@ from reporecall.harness.github_raw import make_fetcher
 from reporecall.mcp_server import build_mode_server, cloud_mode
 from reporecall.oauth import (
     Identity,
-    InsForgeIdentity,
     LoginRequestSigner,
     RepoRecallOAuthProvider,
+    SupabaseIdentity,
     hash_token,
     login_routes,
 )
 from reporecall.storage.base import StorageBackend
 from reporecall.storage.cloud import CloudStorageBackend
-from reporecall.storage.gateway import HttpInsForgeGateway, VaultGateway
+from reporecall.storage.gateway import GatewayError, HttpSupabaseGateway, VaultGateway
 
 log = logging.getLogger(__name__)
 
@@ -62,27 +63,32 @@ def user_storage(gateway: VaultGateway) -> Callable[[], StorageBackend]:
 
 @dataclass(frozen=True)
 class RemoteSettings:
-    insforge_url: str
-    api_key: str
-    anon_key: str
+    supabase_url: str
+    secret_key: str
+    publishable_key: str
     public_url: str
     login_secret: bytes
     ui_dist: Path | None
 
     @classmethod
     def from_env(cls) -> RemoteSettings:
-        names = ("INSFORGE_URL", "INSFORGE_API_KEY", "INSFORGE_ANON_KEY", "REPORECALL_PUBLIC_URL")
+        names = (
+            "SUPABASE_URL",
+            "SUPABASE_SECRET_KEY",
+            "SUPABASE_PUBLISHABLE_KEY",
+            "REPORECALL_PUBLIC_URL",
+        )
         missing = [name for name in names if not os.environ.get(name)]
         if missing:
             raise SystemExit(
                 f"reporecall serve needs these environment variables: {', '.join(missing)}"
             )
-        api_key = os.environ["INSFORGE_API_KEY"]
-        secret = os.environ.get("REPORECALL_LOGIN_SECRET") or api_key
+        secret_key = os.environ["SUPABASE_SECRET_KEY"]
+        secret = os.environ.get("REPORECALL_LOGIN_SECRET") or secret_key
         return cls(
-            insforge_url=os.environ["INSFORGE_URL"],
-            api_key=api_key,
-            anon_key=os.environ["INSFORGE_ANON_KEY"],
+            supabase_url=os.environ["SUPABASE_URL"],
+            secret_key=secret_key,
+            publishable_key=os.environ["SUPABASE_PUBLISHABLE_KEY"],
             public_url=os.environ["REPORECALL_PUBLIC_URL"].rstrip("/"),
             login_secret=hashlib.sha256(secret.encode()).digest(),
             ui_dist=Path(os.environ["REPORECALL_UI_DIST"])
@@ -128,6 +134,19 @@ def create_remote_app(
     # Cloud Run's front end swallows /healthz, so it gets an alias.
     server.custom_route("/health", methods=["GET"])(healthz)
 
+    @server.custom_route("/health/db", methods=["GET"])
+    async def health_db(_: Request) -> JSONResponse:
+        """One tiny indexed query. A daily scheduler ping here counts as database activity,
+        which keeps a free Supabase project from being paused."""
+        probe = {"client_id": "__keepalive__"}
+        try:
+            await anyio.to_thread.run_sync(
+                lambda: gateway.select("oauth_clients", probe, columns="client_id")
+            )
+        except GatewayError:
+            return JSONResponse({"ok": False}, status_code=503)
+        return JSONResponse({"ok": True})
+
     for route in login_routes(provider, identity):
         server.custom_route(route.path, methods=sorted(route.methods or []))(route.endpoint)
 
@@ -166,14 +185,17 @@ def run_remote(host: str, port: int) -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # request URLs carry user ids
     settings = RemoteSettings.from_env()
-    gateway = HttpInsForgeGateway(settings.insforge_url, settings.api_key)
-    identity = InsForgeIdentity(settings.insforge_url, settings.anon_key)
+    gateway = HttpSupabaseGateway(settings.supabase_url, settings.secret_key)
+    identity = SupabaseIdentity(settings.supabase_url, settings.publishable_key)
     app = create_remote_app(
         gateway,
         identity,
         public_url=settings.public_url,
         login_secret=settings.login_secret,
         ui_dist=settings.ui_dist,
-        ui_config={"insforgeUrl": settings.insforge_url, "insforgeAnonKey": settings.anon_key},
+        ui_config={
+            "supabaseUrl": settings.supabase_url,
+            "supabasePublishableKey": settings.publishable_key,
+        },
     )
     uvicorn.run(app, host=host, port=port, proxy_headers=True, forwarded_allow_ips="*")

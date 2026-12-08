@@ -524,7 +524,10 @@ def test_serves_the_viewer_with_public_config_only(tmp_path: Path) -> None:
         public_url="https://rr.example",
         login_secret=b"k",
         ui_dist=dist,
-        ui_config={"insforgeUrl": "https://x.insforge.app", "insforgeAnonKey": "anon"},
+        ui_config={
+            "supabaseUrl": "https://x.supabase.co",
+            "supabasePublishableKey": "sb_publishable_x",
+        },
     )
     from starlette.testclient import TestClient
 
@@ -532,12 +535,13 @@ def test_serves_the_viewer_with_public_config_only(tmp_path: Path) -> None:
         assert "id=root" in client.get("/").text
         assert client.get("/assets/app.js").text == "console.log(1)"
         assert client.get("/api/app-config").json() == {
-            "insforgeUrl": "https://x.insforge.app",
-            "insforgeAnonKey": "anon",
+            "supabaseUrl": "https://x.supabase.co",
+            "supabasePublishableKey": "sb_publishable_x",
             "mcpUrl": "https://rr.example/mcp",
         }
         assert client.get("/healthz").json() == {"ok": True}
         assert client.get("/health").json() == {"ok": True}
+        assert client.get("/health/db").json() == {"ok": True}
         assert client.post("/mcp", json={}).status_code == 401  # still protected
 
 

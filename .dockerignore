@@ -19,3 +19,10 @@ migrations
 insforge.toml
 *.md
 !README.md
+
+# MCP server config (the InsForge entry holds an admin API key)
+.mcp.json
+
+# Supabase CLI local state (project ref, linked credentials)
+supabase/.temp
+supabase/.branches

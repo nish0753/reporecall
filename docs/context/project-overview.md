@@ -68,12 +68,12 @@ user can revise in 5–10 minutes before an interview without needing an LLM.
 
 ### Cloud (Phases 4–5)
 
-- InsForge accounts (email + password, confirmed by email code), row-level
+- Supabase accounts (email + password, confirmed by email code), row-level
   security per user, private asset bucket
 - Remote MCP over streamable-http that any OAuth-capable chatbot can connect to
   (claude.ai, ChatGPT developer mode, Claude Code, Gemini CLI): create an account
   first, then sign in from the chatbot. Personal tokens for header-only clients.
-- InsForge Realtime in place of the local file watcher
+- Supabase Realtime in place of the local file watcher
 - One Google Cloud Run service hosts the MCP endpoint, the sign-in page and the viewer
 
 ## Scope

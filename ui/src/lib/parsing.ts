@@ -1,4 +1,4 @@
-// TypeScript port of src/reporecall/web/parsing.py, for cloud mode (the UI reads InsForge
+// TypeScript port of src/reporecall/web/parsing.py, for cloud mode (the UI reads Supabase
 // directly, so there is no Python API to parse for it). Keep the two in step:
 // tests/fixtures/parsing/expected.json is produced by the Python parser and checked by
 // both test suites.

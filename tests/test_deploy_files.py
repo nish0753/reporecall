@@ -28,7 +28,7 @@ def test_secrets_stay_out_of_the_build_context() -> None:
     ignored = (ROOT / ".dockerignore").read_text().splitlines()
     for entry in (".env", ".env.*", ".git", ".venv", ".insforge", "ui/node_modules"):
         assert entry in ignored
-    for secret in ("INSFORGE_API_KEY", "INSFORGE_ANON_KEY", "ARG "):
+    for secret in ("SUPABASE_SECRET_KEY", "SUPABASE_PUBLISHABLE_KEY", "sb_secret_", "ARG "):
         assert secret not in DOCKERFILE  # keys come from the host's environment at runtime
 
 

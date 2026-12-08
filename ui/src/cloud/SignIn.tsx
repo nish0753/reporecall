@@ -1,4 +1,4 @@
-import type { InsForgeClient } from "@insforge/sdk";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { ArrowLeft, BrainCircuit, Loader2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { ThemeToggle } from "../components/ThemeToggle";
@@ -6,7 +6,7 @@ import { ThemeToggle } from "../components/ThemeToggle";
 type Mode = "signin" | "signup" | "verify";
 
 interface SignInProps {
-  client: InsForgeClient;
+  client: SupabaseClient;
   /** isNew: the account was just created (the caller opens Connect AI next). */
   onSignedIn: (isNew: boolean) => void;
   initialMode?: "signin" | "signup";
@@ -15,7 +15,7 @@ interface SignInProps {
   onBack?: () => void;
 }
 
-/** Email + password sign-in / sign-up with InsForge auth; new accounts confirm a 6-digit code. */
+/** Email + password sign-in / sign-up with Supabase Auth; new accounts confirm a 6-digit code. */
 export function SignIn({ client, onSignedIn, initialMode = "signup", onModeChange, onBack }: SignInProps) {
   const [mode, setMode] = useState<Mode>(initialMode);
   const [email, setEmail] = useState("");
@@ -37,10 +37,13 @@ export function SignIn({ client, onSignedIn, initialMode = "signup", onModeChang
       } else if (mode === "signup") {
         const { data, error: err } = await client.auth.signUp({ email: address, password });
         if (err) setError(err.message);
-        else if (data?.requireEmailVerification) setMode("verify");
+        else if (data.user && data.user.identities?.length === 0)
+          // Supabase answers an already-registered email with a stand-in user and no code.
+          setError("An account with this email already exists. Sign in instead.");
+        else if (!data.session) setMode("verify");
         else onSignedIn(true);
       } else {
-        const { error: err } = await client.auth.verifyEmail({ email: address, otp: code.trim() });
+        const { error: err } = await client.auth.verifyOtp({ email: address, token: code.trim(), type: "email" });
         if (err) setError(err.message);
         else onSignedIn(true);
       }

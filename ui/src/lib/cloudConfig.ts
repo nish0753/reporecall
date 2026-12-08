@@ -1,8 +1,8 @@
-// Cloud viewer settings: InsForge URL + anon key (public, RLS-scoped) and the MCP endpoint.
+// Cloud viewer settings: Supabase URL + publishable key (public, RLS-scoped) and the MCP endpoint.
 
 export interface CloudConfigShape {
-  insforgeUrl: string;
-  insforgeAnonKey: string;
+  supabaseUrl: string;
+  supabasePublishableKey: string;
   mcpUrl: string;
 }
 
@@ -11,8 +11,8 @@ export function cloudConfigFrom(raw: unknown, origin: string): CloudConfigShape 
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
-  const url = str(r.insforgeUrl);
-  const key = str(r.insforgeAnonKey);
+  const url = str(r.supabaseUrl);
+  const key = str(r.supabasePublishableKey);
   if (!url || !key || !/^https?:\/\//.test(url)) return null;
-  return { insforgeUrl: url, insforgeAnonKey: key, mcpUrl: str(r.mcpUrl) ?? `${origin}/mcp` };
+  return { supabaseUrl: url, supabasePublishableKey: key, mcpUrl: str(r.mcpUrl) ?? `${origin}/mcp` };
 }

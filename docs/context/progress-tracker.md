@@ -283,20 +283,104 @@ Verification:
   themes: no overflow; Get started → sign-up, Home → landing, Sign in → sign-in, browser
   Back, and a deep link → sign-in → that document.
 
+## Housekeeping (2026-12-08)
+
+- Deleted the 4 `rr-probe-*@example.com` test accounts: their 4 bucket files by API
+  first, then the users (their folders, documents, cross-questions and 7 tokens cascaded).
+  1 non-probe account remains; no orphaned rows.
+- The user decided not to keep RepoRecall open source for now. The landing page no longer
+  claims it or suggests self-hosting (FAQ, privacy copy, footer link removed). The GitHub
+  repo's visibility has to be changed by the user (no `gh` CLI here); there's no LICENSE
+  file, so the code isn't licensed for reuse.
+
+## Phase 7 (planned 2026-12-08): move the cloud backend from InsForge to Supabase
+
+Why: InsForge's cloud is winding down. Project `reporecall` was paused on 2026-12-08 and
+"can no longer be restored on any plan"; only a database backup download is offered. The
+hosted site (Cloud Run) still serves, but sign-in, the viewer and every MCP tool fail.
+Local mode is unaffected. Decision (user): move to Supabase.
+
+What stays the same: tool logic, `StorageBackend`, the `VaultGateway` protocol, the table
+layout, RepoRecall's own OAuth server and `rr_` tokens, the viewer UI, Cloud Run.
+
+Units, in order (each ends with tests green):
+
+1. **Schema** `supabase/migrations/<ts>_init.sql`: port the InsForge SQL. Same tables,
+   RLS and grants; storage policies use `bucket_id`/`name`; the private bucket is
+   created in SQL; realtime uses `realtime.send(..., private => true)` with a SELECT
+   policy on `realtime.messages` for `realtime.topic() = 'vault:' || auth.uid()`;
+   `vault_objects(prefix)` RPC (key + size, recursive) because Storage's list API is one
+   level deep. Remove `migrations/` (InsForge-only; kept in git history).
+2. **Gateway** `HttpSupabaseGateway` (`/rest/v1`, `/storage/v1`, secret key in the
+   `apikey` header, scrubbed from errors): signed URLs with our own TTL, usage and listing
+   through the RPC. Same contract tests as the fake.
+3. **Identity** `SupabaseIdentity` (GoTrue `/auth/v1`: password grant, signup, `verify`
+   with the 6-digit code). `/login` page unchanged.
+4. **Viewer** on `@supabase/supabase-js`: same queries, bucket listing via the RPC, a
+   private broadcast channel per user, `verifyOtp` for the sign-up code. Sessions live in
+   localStorage, which also closes the third-party-cookie open question.
+5. **Server + deploy:** env `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (Secret Manager),
+   `SUPABASE_PUBLISHABLE_KEY`; a `/health/db` endpoint and a daily Cloud Scheduler ping so
+   the free project isn't paused for inactivity; redeploy; `docs/deployment.md`.
+6. **Data:** recreate the one real account by signing up again, then import its folders,
+   documents and cross-questions from the InsForge backup, remapped to the new user id.
+   Tokens and connected chatbots are not migrated (reconnect once). Bucket files
+   (diagram PNGs, attachments) are probably not in the backup.
+7. **Docs:** architecture, project overview, CLAUDE.md, code standards, landing copy if
+   it names the backend.
+
+Live verification at the end (as in Phase 5): two throwaway users for isolation (rows,
+bucket, realtime), the OAuth chain from a real client, then delete them.
+
 ## In Progress
 
-- None.
+- Phase 7, built offline so far (271 tests, lint clean); live checks wait for project access:
+  - Unit 1: `supabase/migrations/20261208072537_init_vault.sql` (CLI-created; `supabase/`
+    from `supabase init`). Explicit grants (new projects don't expose tables to the Data
+    API), trigger/helper functions in a `private` schema, `vault_objects` RPC (security
+    invoker), private `vault:<uid>` broadcast topic. `migrations/` (InsForge) removed;
+    `tests/test_migration.py` retargeted.
+  - Unit 2: `HttpSupabaseGateway` (`apikey` header only; Storage 400/`not_found` is
+    "missing"; signed URLs 3600 s; listing and usage through the RPC).
+    `tests/test_supabase.py` (was `test_insforge.py`).
+  - Unit 3: `SupabaseIdentity` (`/auth/v1/token`, `/signup`, `/verify` type `email`; an
+    already-registered email is refused instead of waiting for a code that never comes).
+  - Unit 5 (server half): `SUPABASE_URL` / `SUPABASE_SECRET_KEY` /
+    `SUPABASE_PUBLISHABLE_KEY`, app-config keys `supabaseUrl` / `supabasePublishableKey`,
+    `/health/db` for the keep-alive.
+  - Applied live (2026-12-08) through the dashboard SQL Editor on project
+    `uajfsubnxfpisuuedmrz` (Americas). Not yet recorded in the CLI's migration history:
+    run `supabase migration repair --status applied 20261208072537` after `supabase link`.
+  - Verified live: 27/27 isolation checks with two throwaway users (rows, writes, tokens,
+    OAuth tables, bucket read/sign/upload, RPC) and 14/14 with RepoRecall's own gateway +
+    identity (sign-in, wrong password, existing email, documents, cross-questions, PNG
+    round trip, usage, signed URL, missing objects). Probe users deleted; no rows left.
+  - Unit 4: viewer on `@supabase/supabase-js` 2.120.0 (pinned; `@insforge/sdk` removed).
+    Config keys `supabaseUrl` / `supabasePublishableKey` (`VITE_SUPABASE_*` for builds);
+    session from `getSession` + `onAuthStateChange`; sign-up switches to the code step when
+    no session comes back and refuses an already-registered email; `verifyOtp` type
+    `email`; bucket listing via the RPC; realtime on a private channel after
+    `realtime.setAuth()`. Verified live in headless Chrome against `reporecall serve` on
+    Supabase: sign-in, document, "Realtime Connected", a server-side cross-question shown
+    about 1 s later with "Just Added", session kept across reload, image from a signed URL,
+    Connect AI with the server URL, no app errors (only the old favicon 404).
+  - Unit 7: docs (architecture, overview, code standards, workflow rules, CLAUDE.md,
+    README, `docs/deployment.md` rewritten for Supabase).
+  - Left: unit 5 deploy (Secret Manager `supabase-secret-key`, Cloud Run env, Cloud
+    Scheduler keep-alive) and unit 6 data import, both waiting on the user's go-ahead.
 
 ## Next Up
 
 - **Unit 6 (needs the user):** connect claude.ai (custom connector), ChatGPT
   (developer mode) and Gemini CLI to the deployed URL, ingest a repo, and watch
   it in the viewer. Record the results here.
-- Delete the throwaway `rr-probe-*@example.com` users from InsForge once live
-  checks are done.
 - Later: Q&A on notes (open question).
 
 ## Open Questions
+
+- Phase 7: the 18 diagram PNGs referenced by the restored documents are gone (the InsForge
+  backup has their metadata, not their bytes, and the documents hold no Mermaid source).
+  Leave the broken image links for the user's chatbot to regenerate, or strip them?
 
 - Phase 6: a bucket upload into an existing cloud folder writes no table row, so the
   `vault:<user>` realtime channel doesn't announce it; the cloud viewer shows a new
@@ -314,16 +398,27 @@ Verification:
   Re-check these at unit 6. Note: the SDK's `/revoke` form requires a
   `client_secret` field even for public clients, so some clients may get a 400
   when revoking. Disconnecting in the viewer always works.
-- Viewer sessions: the InsForge SDK keeps its refresh cookie on the InsForge
-  domain, so browsers that block third-party cookies sign users out on reload.
-  A same-origin refresh proxy on the Cloud Run service would fix this if it
-  becomes a problem.
+- ~~Viewer sessions and third-party cookies~~: resolved by Phase 7 (supabase-js keeps the
+  session in localStorage on the viewer's origin).
 - InsForge's own OAuth server is platform-level ("Sign in with InsForge", with
   pre-registered clients). That's why RepoRecall runs its own MCP
   authorization server and uses InsForge only for identity.
 
 - `save_revision_note` currently refuses the flat `notes` space. Should notes
   support appended Q&A?
+
+## Resolved Decisions (2026-12-08, Phase 7)
+
+- **Backend: Supabase** (user), replacing InsForge, whose cloud shut down. Project ref
+  `uajfsubnxfpisuuedmrz` (its own project; `xxoxrxzjhtgopmrngstr` belongs to another app), linked through the Supabase MCP server (project scope).
+- **Sign-up email: custom SMTP through the user's Gmail** (app password, entered by the
+  user in the Supabase dashboard, never in the repo or chat). Supabase's default mailer
+  only reaches organization members.
+- **Keep-alive: yes** (user). A daily Cloud Scheduler ping to a DB-touching health
+  endpoint so the free project isn't paused for inactivity.
+- **Data:** the InsForge backup (`pg_dump` text, `.sql.gz`) holds 4 folders, 18 documents,
+  0 cross-questions for the one real account. Import those rows only, remapped to the new
+  Supabase user id; tokens, OAuth rows and InsForge system tables are skipped.
 
 ## Resolved Decisions (2026-12-07)
 

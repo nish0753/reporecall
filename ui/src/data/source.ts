@@ -1,5 +1,5 @@
 // The one interface components use for vault data. `local.ts` talks to the FastAPI viewer
-// (`reporecall ui`); `cloud.ts` reads InsForge directly through RLS.
+// (`reporecall ui`); `cloud.ts` reads Supabase directly through RLS.
 
 import { createContext, useContext } from "react";
 import type { CodeSnippet, Doc, McpLaunch, Space, Tree, VaultEvent } from "../api";

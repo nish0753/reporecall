@@ -1,22 +1,29 @@
 # AGENTS.md
 
-<!-- INSFORGE:START -->
-## InsForge backend
+Read `CLAUDE.md` and `docs/context/` before changing anything; they describe the project, its
+architecture and the workflow rules.
 
-This project uses [InsForge](https://insforge.dev): an all-in-one, open-source Postgres-based backend (BaaS) that gives this app a database, authentication, file storage, edge functions, realtime, an AI model gateway, and payments through one platform.
+## Supabase backend
 
-- **Project:** **reporecall** (API base `https://i8un957k.ap-southeast.insforge.app`)
-- **Skills:** these InsForge skills are installed for supported coding agents. Reach for them before implementing any InsForge feature instead of guessing the API:
-  - `insforge`: app code with the `@insforge/sdk` client (database CRUD, auth, storage, edge functions, realtime, AI, email, and Stripe payments).
-  - `insforge-cli`: backend and infrastructure via the `insforge` CLI (projects, SQL, migrations, RLS policies, storage buckets, functions, secrets, payment setup, schedules, deploys).
-  - `insforge-debug`: diagnosing failures (SDK/HTTP errors, RLS denials, auth and OAuth issues) and running security or performance audits.
-  - `insforge-integrations`: wiring external auth providers (Clerk, Auth0, WorkOS, Better Auth, etc.) for JWT-based RLS, or the OKX x402 payment facilitator.
-  - `find-skills`: discovering additional skills on demand.
-- **Credentials:** app code reads keys from `.env.local`; the CLI reads `.insforge/project.json`. Never hardcode or commit keys.
+The hosted mode runs on [Supabase](https://supabase.com) (Postgres with RLS, Auth, Storage,
+Realtime). It moved off InsForge on 2026-12-08, when InsForge's cloud shut down.
+
+- **Project:** `uajfsubnxfpisuuedmrz` (`https://uajfsubnxfpisuuedmrz.supabase.co`), used by
+  RepoRecall only.
+- **Skills:** `supabase` and `supabase-postgres-best-practices` are installed in
+  `.claude/skills/`. Load them before touching the schema, RLS, auth, storage or realtime.
+- **Schema:** `supabase/migrations/`. Never edit an applied migration; add one with
+  `npx supabase migration new <name>`. New tables aren't exposed to the Data API, so grant
+  each role explicitly, and enable RLS on every table.
+- **Credentials:** `.env.local` (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`,
+  `SUPABASE_SECRET_KEY`), git-ignored. The secret key is server-only (Secret Manager in
+  production) and never goes in a `VITE_` variable. Never print or commit keys.
 
 Key patterns:
 
-- Database inserts take an array: `insert([{ ... }])`.
-- Reference users with `auth.users(id)`; use `auth.uid()` in RLS policies.
-- For storage uploads, persist both the returned `url` and `key`.
-<!-- INSFORGE:END -->
+- The server talks to Supabase through `storage/gateway.py` with the secret key, which
+  bypasses RLS, so every query carries `user_id`.
+- Secret keys go on the `apikey` header only; Supabase refuses them as a Bearer token.
+- Users only read the vault tables; the server writes them. RLS policies use
+  `(select auth.uid())`.
+- Realtime is a private broadcast topic per user (`vault:<user id>`), fed by triggers.

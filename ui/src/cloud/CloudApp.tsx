@@ -1,4 +1,4 @@
-import { createClient, type UserSchema } from "@insforge/sdk";
+import { createClient, type User } from "@supabase/supabase-js";
 import { Loader2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import App from "../App";
@@ -12,13 +12,13 @@ import { SignIn } from "./SignIn";
 
 export type CloudConfig = CloudConfigShape;
 
-/** Cloud mode: InsForge auth gate (account first), then the viewer over the cloud data source. */
+/** Cloud mode: Supabase Auth gate (account first), then the viewer over the cloud data source. */
 export function CloudApp({ config }: { config: CloudConfig }) {
   const client = useMemo(
-    () => createClient({ baseUrl: config.insforgeUrl, anonKey: config.insforgeAnonKey }),
+    () => createClient(config.supabaseUrl, config.supabasePublishableKey),
     [config],
   );
-  const [user, setUser] = useState<UserSchema | null | undefined>(undefined);
+  const [user, setUser] = useState<User | null | undefined>(undefined);
   const [connectOpen, setConnectOpen] = useState(false);
   const [hash, setHash] = useState(() => window.location.hash);
 
@@ -28,14 +28,16 @@ export function CloudApp({ config }: { config: CloudConfig }) {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
+  // The session lives in localStorage on this origin, so a reload keeps you signed in.
   const refresh = useCallback(async () => {
-    const { data } = await client.auth.getCurrentUser();
-    setUser(data.user ?? null);
+    const { data } = await client.auth.getSession();
+    setUser(data.session?.user ?? null);
   }, [client]);
 
   useEffect(() => {
     void refresh();
-    return client.auth.onAuthStateChange(() => void refresh());
+    const { data } = client.auth.onAuthStateChange((_event, session) => setUser(session?.user ?? null));
+    return () => data.subscription.unsubscribe();
   }, [client, refresh]);
 
   const userId = user?.id;

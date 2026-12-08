@@ -1,11 +1,11 @@
 # RepoRecall hosted server: `reporecall serve` on $PORT (Cloud Run sets PORT=8080).
 # One origin serves the MCP endpoint, the OAuth sign-in page and the web viewer.
 # Python 3.11 + git (ingest) + Node 22 + mermaid-cli with Debian's Chromium (diagrams).
-# InsForge settings come from the environment at runtime; nothing secret is baked in.
+# Supabase settings come from the environment at runtime; nothing secret is baked in.
 
 FROM node:22-bookworm-slim AS node
 
-# The web viewer. Its InsForge URL and anon key are served at runtime (/api/app-config).
+# The web viewer. Its Supabase URL and publishable key are served at runtime (/api/app-config).
 FROM node:22-bookworm-slim AS ui
 WORKDIR /ui
 COPY ui/package.json ui/package-lock.json ./

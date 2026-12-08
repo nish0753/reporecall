@@ -7,19 +7,19 @@ import { DataContext } from "./data/source";
 import { cloudConfigFrom } from "./lib/cloudConfig";
 import "./index.css";
 
-// Loaded only in cloud mode, so the local viewer never downloads the InsForge SDK.
+// Loaded only in cloud mode, so the local viewer never downloads supabase-js.
 const CloudApp = lazy(() => import("./cloud/CloudApp").then((m) => ({ default: m.CloudApp })));
 
 /**
- * Cloud mode when the build has InsForge settings, or when the hosted server
+ * Cloud mode when the build has Supabase settings, or when the hosted server
  * (`reporecall serve`) hands them out at runtime from /api/app-config. The local viewer
  * answers that path with 404, so it falls through to the local API.
  */
 async function loadCloudConfig(): Promise<CloudConfig | null> {
   const env = import.meta.env;
   const built = cloudConfigFrom({
-    insforgeUrl: env.VITE_INSFORGE_URL,
-    insforgeAnonKey: env.VITE_INSFORGE_ANON_KEY,
+    supabaseUrl: env.VITE_SUPABASE_URL,
+    supabasePublishableKey: env.VITE_SUPABASE_PUBLISHABLE_KEY,
     mcpUrl: env.VITE_REPORECALL_MCP_URL,
   }, window.location.origin);
   if (built) return built;

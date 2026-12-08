@@ -1,9 +1,9 @@
-// Cloud mode: read the signed-in user's vault straight from InsForge. RLS limits every query
-// to their own rows (SELECT only), assets come from signed URLs, and InsForge Realtime (the
-// per-user `vault:<user id>` channel fed by database triggers) replaces SSE.
-// Layout: migrations/*.sql and src/reporecall/storage/cloud.py.
+// Cloud mode: read the signed-in user's vault straight from Supabase. RLS limits every query
+// to their own rows (SELECT only), assets come from signed URLs, and Supabase Realtime (the
+// private per-user `vault:<user id>` broadcast topic fed by database triggers) replaces SSE.
+// Layout: supabase/migrations/*.sql and src/reporecall/storage/cloud.py.
 
-import type { InsForgeClient } from "@insforge/sdk";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   ApiError,
   SPACES,
@@ -62,8 +62,8 @@ interface VaultMessage {
   filename?: string | null;
 }
 
-export function createCloudSource(client: InsForgeClient, userId: string): DataSource {
-  const db = client.database;
+export function createCloudSource(client: SupabaseClient, userId: string): DataSource {
+  const db = client;
   const signed = new Map<string, { url: string; at: number }>();
 
   async function folderRow(space: Space, folder: string): Promise<FolderRow> {
@@ -78,19 +78,13 @@ export function createCloudSource(client: InsForgeClient, userId: string): DataS
     return data as unknown as FolderRow;
   }
 
-  /** This user's bucket keys (attachments, diagrams). Storage RLS scopes the listing too. */
+  /** This user's bucket keys (attachments, diagrams), via the `vault_objects` RPC: Storage's
+   * own list is one level deep. Storage RLS scopes it to this user's prefix as well. */
   async function listObjects(): Promise<string[]> {
-    const keys: string[] = [];
-    const bucket = client.storage.from(BUCKET);
-    for (let offset = 0; ; offset += PAGE) {
-      const { data, error } = await bucket.list({ prefix: `${userId}/`, limit: PAGE, offset });
-      if (error || !data) return keys; // the tree still works without bucket files
-      // The SDK types this as { objects }; the REST API itself answers { data }.
-      const loose = data as unknown as { objects?: { key: string }[]; data?: { key: string }[] };
-      const batch = loose.objects ?? loose.data ?? [];
-      keys.push(...batch.map((o) => o.key));
-      if (batch.length < PAGE) return keys;
-    }
+    const rows = await selectAll<{ name: string }>((a, b) =>
+      db.rpc("vault_objects", { prefix: userId }).select("name").range(a, b),
+    ).catch(() => [] as { name: string }[]); // the tree still works without bucket files
+    return rows.map((o) => o.name);
   }
 
   async function fetchTree(): Promise<Tree> {
@@ -219,9 +213,7 @@ export function createCloudSource(client: InsForgeClient, userId: string): DataS
     },
 
     subscribe(onEvent: (event: VaultEvent) => void, onStatus: (status: LiveStatus) => void) {
-      const rt = client.realtime;
-      const channel = `vault:${userId}`;
-      const handle = (op: string) => (message: VaultMessage) => {
+      const handle = (op: string, message: VaultMessage) => {
         const timestamp = new Date().toISOString();
         const space = SPACES.find((s) => s === message.space);
         let filename = message.filename ?? undefined;
@@ -232,21 +224,24 @@ export function createCloudSource(client: InsForgeClient, userId: string): DataS
           onEvent({ event: "file_updated", space, folder: message.folder, filename, timestamp });
         }
       };
-      const handlers = ["insert", "update", "delete"].map((op) => [op, handle(op)] as const);
-      const live = () => onStatus("live");
-      const offline = () => onStatus("offline");
-      for (const [op, fn] of handlers) rt.on<VaultMessage>(op, fn);
-      rt.on("connect", live);
-      rt.on("disconnect", offline);
-      rt.on("connect_error", offline);
       onStatus("connecting");
-      void rt.subscribe(channel).then((res) => onStatus(res.ok ? "live" : "offline"));
+      let closed = false;
+      // A private topic: Realtime checks the realtime.messages policy with this user's JWT.
+      const channel = client.channel(`vault:${userId}`, { config: { private: true } });
+      channel.on("broadcast", { event: "*" }, (msg: { event: string; payload?: VaultMessage }) =>
+        handle(msg.event, msg.payload ?? {}),
+      );
+      void client.realtime.setAuth().then(() => {
+        if (closed) return;
+        channel.subscribe((status) => {
+          if (status === "SUBSCRIBED") onStatus("live");
+          else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED")
+            onStatus("offline");
+        });
+      });
       return () => {
-        for (const [op, fn] of handlers) rt.off<VaultMessage>(op, fn);
-        rt.off("connect", live);
-        rt.off("disconnect", offline);
-        rt.off("connect_error", offline);
-        rt.unsubscribe(channel);
+        closed = true;
+        void client.removeChannel(channel);
       };
     },
   };

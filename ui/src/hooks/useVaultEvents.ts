@@ -4,7 +4,7 @@ import { useData, type LiveStatus } from "../data/source";
 
 export type { LiveStatus };
 
-/** Subscribe to live vault changes (local: watchdog → SSE; cloud: InsForge Realtime). */
+/** Subscribe to live vault changes (local: watchdog → SSE; cloud: Supabase Realtime). */
 export function useVaultEvents(onEvent: (event: VaultEvent) => void): LiveStatus {
   const data = useData();
   const [status, setStatus] = useState<LiveStatus>("connecting");

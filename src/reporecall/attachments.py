@@ -24,7 +24,7 @@ from reporecall.storage.paths import (
 from reporecall.vault import validate_note_filename
 
 ATTACHMENTS_DIR = "attachments"
-SIGNED_URL_TTL = "about 1 hour"  # InsForge's signed CDN URLs, measured 2026-12-08
+SIGNED_URL_TTL = "about 1 hour"  # storage.gateway.SIGNED_URL_TTL_S
 MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
 CLOUD_QUOTA_BYTES = 250 * 1024 * 1024  # per user, bucket files (diagrams included)
 # Documents, images, audio/video and text. No archives or executables: an injected prompt

@@ -1,13 +1,13 @@
-"""Cloud (InsForge) vault for one user.
+"""Cloud (Supabase) vault for one user.
 
-Mapping (see migrations/20261207150520_init-vault.sql):
+Mapping (see supabase/migrations/20261208072537_init_vault.sql):
 - a folder is a `folders` row (the flat notes space uses `name = ''`); a project's
   manifest lives in its `manifest_json`, with `repo_url` / `last_commit_sha` copied out;
 - Markdown and other text files are `documents` rows keyed by `(folder_id, filename)`;
 - `04_cross_questions.md` is rendered from `revision_notes` rows;
 - binary files go to the `vault-assets` bucket at `{user_id}/{space}/{folder or _}/{path}`.
 
-The gateway uses the project API key, which bypasses RLS, so every query and object
+The gateway uses the project's secret key, which bypasses RLS, so every query and object
 path here carries `user_id`. That scoping is this class's core invariant.
 """
 

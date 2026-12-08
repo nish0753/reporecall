@@ -1,4 +1,4 @@
-"""Static checks on the InsForge migration (no database needed)."""
+"""Static checks on the Supabase migration (no database needed)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-MIGRATIONS = sorted((Path(__file__).parents[1] / "migrations").glob("*.sql"))
+MIGRATIONS = sorted((Path(__file__).parents[1] / "supabase" / "migrations").glob("*.sql"))
 SQL = "\n".join(p.read_text() for p in MIGRATIONS)
 TABLES = [
     "mcp_tokens",
@@ -48,7 +48,7 @@ def test_token_policies() -> None:
 def test_migration_filenames() -> None:
     assert MIGRATIONS
     for path in MIGRATIONS:
-        assert re.fullmatch(r"\d{14}_[a-z0-9-]+\.sql", path.name), path.name
+        assert re.fullmatch(r"\d{14}_[a-z0-9_]+\.sql", path.name), path.name
         assert not re.search(r"^\s*(begin|commit|rollback)\s*;", path.read_text(), re.I | re.M)
 
 
@@ -59,33 +59,59 @@ def test_every_public_policy_scopes_to_the_user() -> None:
         assert "(select auth.uid())" in body, body
 
 
+def _grants(role: str) -> str:
+    return " ".join(re.findall(rf"grant [^;]*? to [^;]*\b{role}\b[^;]*;", SQL, flags=re.S))
+
+
 def test_oauth_tables_are_server_only() -> None:
     assert _policies("oauth_clients") == [] and _policies("oauth_codes") == []
-    assert "revoke all on public.oauth_clients, public.oauth_codes from anon, authenticated" in SQL
+    assert "oauth" not in _grants("authenticated") and "anon" not in re.sub(
+        r"from public, anon", "", " ".join(re.findall(r"grant [^;]*;", SQL))
+    )
 
 
-def test_users_cannot_mint_oauth_tokens() -> None:
-    assert "revoke all on public.mcp_tokens from authenticated" in SQL
+def test_every_table_is_revoked_then_granted_explicitly() -> None:
+    # New Supabase projects don't expose tables to the Data API; grants must be explicit.
+    revoke = re.search(r"revoke all on (public\..*?) from public, anon, authenticated;", SQL, re.S)
+    assert revoke
+    for table in TABLES:
+        assert f"public.{table}" in revoke.group(1)
+        assert f"public.{table}" in _grants("service_role")
+
+
+def test_users_cannot_write_the_vault_or_mint_oauth_tokens() -> None:
+    granted = _grants("authenticated")
+    assert "grant select on public.folders, public.documents, public.revision_notes" in granted
+    assert "grant insert (token_hash, label) on public.mcp_tokens to authenticated" in SQL
+    vault = r"public\.(folders|documents|revision_notes)"
+    assert not re.search(rf"grant [^;]*(insert|update)[^;(]*on {vault}", granted)
     assert "check ((kind = 'manual') = (client_id is null))" in SQL
 
 
 def test_storage_is_path_scoped_and_server_written() -> None:
-    assert "(storage.foldername(key))[1] = (select auth.jwt() ->> 'sub')" in SQL
-    for op in ("insert", "update", "delete"):
-        assert re.search(
-            rf"as restrictive for {op} to authenticated .*?bucket <> 'vault-assets'", SQL
-        ), op
+    assert "(storage.foldername(name))[1] = (select auth.uid())::text" in SQL
+    storage_policies = re.findall(r"create policy \w+ on storage\.objects\s+for (\w+)", SQL)
+    assert storage_policies == ["select"]  # no user write policy: Storage refuses uploads
+    assert "values ('vault-assets', 'vault-assets', false)" in SQL
+    assert "security invoker" in SQL.split("function public.vault_objects")[1].split("$$")[0]
 
 
-def test_realtime_is_per_user() -> None:
-    assert "'vault:' || (row_json ->> 'user_id')" in SQL
-    assert "realtime.channel_name() = 'vault:' || (select auth.uid())::text" in SQL
-    assert "alter table realtime.messages enable row level security" in SQL
+def test_realtime_is_per_user_and_private() -> None:
+    assert "topic => 'vault:' || (row_json ->> 'user_id')" in SQL
+    assert "private => true" in SQL
+    assert "(select realtime.topic()) = 'vault:' || (select auth.uid())::text" in SQL
     for table in ("folders", "documents", "revision_notes"):
         assert (
-            f"on public.{table}\n  for each row execute function public.notify_vault_change()"
+            f"on public.{table}\n  for each row execute function private.notify_vault_change()"
             in SQL
         )
+
+
+def test_privileged_functions_live_outside_the_api() -> None:
+    assert "language plpgsql security definer" in SQL
+    for body in re.findall(r"create or replace function (\S+)\(", SQL):
+        if body != "public.vault_objects":
+            assert body.startswith("private."), body
 
 
 def test_documents_cannot_cross_users() -> None:

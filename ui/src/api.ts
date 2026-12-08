@@ -1,4 +1,4 @@
-// Vault data types, shared by the local API (web_server.py) and the cloud source (InsForge).
+// Vault data types, shared by the local API (web_server.py) and the cloud source (Supabase).
 
 export type Space = "projects" | "resume" | "handbooks" | "notes";
 export const SPACES: Space[] = ["projects", "resume", "handbooks", "notes"];

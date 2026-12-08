@@ -1,9 +1,9 @@
-"""A minimal InsForge client: PostgREST-style tables and one Storage bucket.
+"""A minimal Supabase client: PostgREST tables and one Storage bucket.
 
 `VaultGateway` is the narrow surface `CloudStorageBackend` and the OAuth provider need.
-`HttpInsForgeGateway` implements it with `httpx` and the project API key, an admin key
-that bypasses RLS, so callers add the `user_id` scope themselves. Offline tests use the
-in-memory fake in `tests/gateway_fake.py`.
+`HttpSupabaseGateway` implements it with `httpx` and the project's secret key
+(`sb_secret_...`, the service role), which bypasses RLS, so callers add the `user_id`
+scope themselves. Offline tests use the in-memory fake in `tests/gateway_fake.py`.
 """
 
 from __future__ import annotations
@@ -22,7 +22,9 @@ Filters = Mapping[str, str]
 ASSETS_BUCKET = "vault-assets"
 DEFAULT_TIMEOUT = 20.0
 LIST_PAGE = 1000
-RECORDS = "/api/database/records"
+SIGNED_URL_TTL_S = 3600  # what get_download_url promises ("about 1 hour")
+REST = "/rest/v1"
+STORAGE = "/storage/v1"
 
 
 class GatewayError(VaultError):
@@ -57,7 +59,7 @@ class VaultGateway(Protocol):
         """Object paths under `prefix/`, recursive, relative to the prefix."""
 
     def object_url(self, path: str) -> str | None:
-        """A signed, time-limited CDN URL for an object, or None if there isn't one."""
+        """A signed, time-limited URL for an object, or None if there isn't one."""
 
     def usage(self, prefix: str) -> int:
         """Total bytes stored under `prefix/` (for per-user quotas)."""
@@ -74,44 +76,50 @@ def _object_url(path: str) -> str:
     return quote(path, safe="/")
 
 
-class HttpInsForgeGateway:
+def _missing(response: httpx.Response) -> bool:
+    """Storage answers a missing object with 404, or 400 + `not_found` in the body."""
+    if response.status_code == 404:
+        return True
+    return response.status_code == 400 and "not_found" in response.text.lower().replace(" ", "_")
+
+
+class HttpSupabaseGateway:
     def __init__(
         self,
         url: str,
-        api_key: str,
+        secret_key: str,
         *,
         bucket: str = ASSETS_BUCKET,
         transport: httpx.BaseTransport | None = None,
         timeout: float = DEFAULT_TIMEOUT,
     ) -> None:
-        if not url or not api_key:
-            raise GatewayError("INSFORGE_URL and INSFORGE_API_KEY are required.")
-        self._key = api_key
+        if not url or not secret_key:
+            raise GatewayError("SUPABASE_URL and SUPABASE_SECRET_KEY are required.")
+        self._key = secret_key
+        self._base = url.rstrip("/")
         self.bucket = bucket
+        # Secret keys go on the apikey header only; Supabase refuses them as a Bearer token.
         self._http = httpx.Client(
-            base_url=url.rstrip("/"),
-            headers={"Authorization": f"Bearer {api_key}"},
+            base_url=self._base,
+            headers={"apikey": secret_key},
             transport=transport,
             timeout=timeout,
         )
-        # Downloads redirect to a signed CDN URL: fetch it without the admin key.
-        self._cdn = httpx.Client(transport=transport, timeout=timeout)
 
     def close(self) -> None:
         self._http.close()
-        self._cdn.close()
 
     def _send(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
         try:
             return self._http.request(method, url, **kwargs)
         except httpx.HTTPError as exc:
-            raise GatewayError(f"InsForge request failed: {type(exc).__name__}") from None
+            raise GatewayError(f"Supabase request failed: {type(exc).__name__}") from None
 
     def _check(self, response: httpx.Response, action: str) -> httpx.Response:
         if response.is_success:
             return response
         detail = response.text[:300].replace(self._key, "***")
-        raise GatewayError(f"InsForge {action} failed ({response.status_code}): {detail}")
+        raise GatewayError(f"Supabase {action} failed ({response.status_code}): {detail}")
 
     # -- tables ---------------------------------------------------------
 
@@ -128,7 +136,7 @@ class HttpInsForgeGateway:
             }
             if order:
                 params["order"] = order
-            response = self._check(self._send("GET", f"{RECORDS}/{table}", params=params), "select")
+            response = self._check(self._send("GET", f"{REST}/{table}", params=params), "select")
             page: list[Row] = response.json()
             rows.extend(page)
             if len(page) < LIST_PAGE:
@@ -136,14 +144,14 @@ class HttpInsForgeGateway:
 
     def insert(self, table: str, row: Row) -> Row:
         response = self._send(
-            "POST", f"{RECORDS}/{table}", json=[row], headers={"Prefer": "return=representation"}
+            "POST", f"{REST}/{table}", json=[row], headers={"Prefer": "return=representation"}
         )
         return self._single(self._check(response, "insert"))
 
     def upsert(self, table: str, row: Row, *, on_conflict: str) -> Row:
         response = self._send(
             "POST",
-            f"{RECORDS}/{table}",
+            f"{REST}/{table}",
             params={"on_conflict": on_conflict},
             json=[row],
             headers={"Prefer": "resolution=merge-duplicates,return=representation"},
@@ -155,7 +163,7 @@ class HttpInsForgeGateway:
             raise GatewayError("Refusing an unfiltered update.")
         response = self._send(
             "PATCH",
-            f"{RECORDS}/{table}",
+            f"{REST}/{table}",
             params=_eq(filters),
             json=values,
             headers={"Prefer": "return=minimal"},
@@ -167,7 +175,7 @@ class HttpInsForgeGateway:
             raise GatewayError("Refusing an unfiltered delete.")
         response = self._send(
             "DELETE",
-            f"{RECORDS}/{table}",
+            f"{REST}/{table}",
             params=_eq(filters),
             headers={"Prefer": "return=representation"},
         )
@@ -178,65 +186,58 @@ class HttpInsForgeGateway:
     def _single(response: httpx.Response) -> Row:
         rows = response.json()
         if not isinstance(rows, list) or len(rows) != 1:
-            raise GatewayError("InsForge returned an unexpected response.")
+            raise GatewayError("Supabase returned an unexpected response.")
         row: Row = rows[0]
         return row
 
     # -- storage --------------------------------------------------------
 
     def _object_path(self, path: str) -> str:
-        return f"/api/storage/buckets/{self.bucket}/objects/{_object_url(path)}"
+        return f"{STORAGE}/object/{self.bucket}/{_object_url(path)}"
 
     def upload(self, path: str, data: bytes, content_type: str) -> None:
-        name = path.rsplit("/", 1)[-1]
         response = self._send(
-            "PUT", self._object_path(path), files={"file": (name, data, content_type)}
+            "POST",
+            self._object_path(path),
+            content=data,
+            headers={"Content-Type": content_type, "x-upsert": "true"},
         )
         self._check(response, "upload")
 
     def download(self, path: str) -> bytes | None:
         response = self._send("GET", self._object_path(path))
-        if response.status_code == 404:
+        if _missing(response):
             return None
-        if response.is_redirect:
-            location = response.headers.get("location", "")
-            try:
-                response = self._cdn.get(location)
-            except httpx.HTTPError as exc:
-                raise GatewayError(f"InsForge download failed: {type(exc).__name__}") from None
         return self._check(response, "download").content
 
-    def _objects(self, prefix: str) -> list[Row]:
-        """Every object row under `prefix/` (key, size, ...), paged."""
-        base = prefix.strip("/") + "/"
-        found: list[Row] = []
-        offset = 0
-        while True:
-            response = self._send(
-                "GET",
-                f"/api/storage/buckets/{self.bucket}/objects",
-                params={"prefix": base, "limit": str(LIST_PAGE), "offset": str(offset)},
-            )
-            page = self._check(response, "list").json().get("data", [])
-            found.extend(o for o in page if o["key"].startswith(base))
-            if len(page) < LIST_PAGE:
-                return found
-            offset += LIST_PAGE
-
     def object_url(self, path: str) -> str | None:
-        # The same request as download(), stopping at InsForge's 302 to the signed CDN URL
-        # (measured TTL: 1 hour). Never follow it here: the URL is the product.
-        response = self._send("GET", self._object_path(path))
-        if response.status_code == 404:
+        response = self._send(
+            "POST",
+            f"{STORAGE}/object/sign/{self.bucket}/{_object_url(path)}",
+            json={"expiresIn": SIGNED_URL_TTL_S},
+        )
+        if _missing(response):
             return None
-        if response.is_redirect:
-            return response.headers.get("location") or None
-        self._check(response, "object url")
-        return None  # served bytes directly: no signed URL to hand out
+        signed = self._check(response, "signed url").json().get("signedURL")
+        if not signed:
+            return None
+        # Storage answers with a path relative to /storage/v1.
+        return signed if signed.startswith("http") else f"{self._base}{STORAGE}{signed}"
+
+    def _objects(self, prefix: str) -> list[Row]:
+        """Every object under `prefix/` with its size, through the `vault_objects` RPC
+        (Storage's own list endpoint is one level deep)."""
+        response = self._send(
+            "POST", f"{REST}/rpc/vault_objects", json={"prefix": prefix.strip("/")}
+        )
+        rows: list[Row] = self._check(response, "list").json()
+        return rows
 
     def list_objects(self, prefix: str) -> list[str]:
-        cut = len(prefix.strip("/")) + 1
-        return sorted(o["key"][cut:] for o in self._objects(prefix))
+        base = prefix.strip("/") + "/"
+        return sorted(
+            o["name"][len(base) :] for o in self._objects(prefix) if o["name"].startswith(base)
+        )
 
     def usage(self, prefix: str) -> int:
         return sum(int(o.get("size") or 0) for o in self._objects(prefix))

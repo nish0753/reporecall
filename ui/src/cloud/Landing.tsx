@@ -22,8 +22,6 @@ import {
 import type { ReactNode } from "react";
 import { ThemeToggle } from "../components/ThemeToggle";
 
-const REPO_URL = "https://github.com/nish0753/reporecall";
-
 /** The front page for signed-out visitors. Every route to connecting an AI goes through sign-up. */
 export function Landing({ onSignUp, onSignIn }: { onSignUp: () => void; onSignIn: () => void }) {
   const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
@@ -389,7 +387,7 @@ function Privacy() {
     {
       icon: ShieldCheck,
       title: "Careful by default",
-      body: "The hosted version reads public GitHub repos only, and resume notes are saved only when you agree. Private repos work with the self-hosted version.",
+      body: "RepoRecall reads public GitHub repos only, so it never needs access to your private code, and resume notes are saved only when you agree.",
     },
   ];
   return (
@@ -455,7 +453,7 @@ function Faq() {
     ],
     [
       "Which repositories can it read?",
-      "The hosted version reads public GitHub repositories. To study private repos, run RepoRecall on your own computer with a GitHub token; it's open source.",
+      "Public GitHub repositories. Private repositories aren't supported on the hosted version yet.",
     ],
     [
       "What exactly gets stored?",
@@ -524,9 +522,7 @@ function Footer() {
         <span className="flex items-center gap-2">
           <BrainCircuit className="h-4 w-4 text-accent" /> RepoRecall · revision notes from real code
         </span>
-        <a href={REPO_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 hover:text-accent">
-          <GitBranch className="h-4 w-4" /> Open source on GitHub
-        </a>
+        <span>© {new Date().getFullYear()} RepoRecall</span>
       </div>
     </footer>
   );

@@ -1,4 +1,4 @@
-"""CloudStorageBackend through the real tool logic, and the InsForge HTTP gateway."""
+"""CloudStorageBackend through the real tool logic, and the Supabase HTTP gateway."""
 
 from __future__ import annotations
 
@@ -10,15 +10,16 @@ import pytest
 
 from reporecall import vault
 from reporecall.harness.cloner import RepoRef
+from reporecall.oauth import IdentityError, SignUpResult, SupabaseIdentity
 from reporecall.storage.cloud import CloudStorageBackend
-from reporecall.storage.gateway import GatewayError, HttpInsForgeGateway
+from reporecall.storage.gateway import GatewayError, HttpSupabaseGateway
 from reporecall.web.parsing import parse_cross_questions
 from tests.gateway_fake import FakeGateway
 from tests.helpers import make_png
 
 USER = "11111111-1111-4111-8111-111111111111"
-URL = "https://demo.ap-southeast.insforge.app"
-KEY = "ik_admin_secret_value"
+URL = "https://demo.supabase.co"
+KEY = "sb_secret_admin_value"
 
 
 def test_tool_chain_on_cloud_storage(tmp_path: Path, repo_ref: RepoRef) -> None:
@@ -59,8 +60,8 @@ def test_tool_chain_on_cloud_storage(tmp_path: Path, repo_ref: RepoRef) -> None:
 # ---------------------------------------------------------------- HTTP gateway
 
 
-def _gateway(handler: httpx.MockTransport) -> HttpInsForgeGateway:
-    return HttpInsForgeGateway(URL, KEY, transport=handler)
+def _gateway(handler: httpx.MockTransport) -> HttpSupabaseGateway:
+    return HttpSupabaseGateway(URL, KEY, transport=handler)
 
 
 def test_table_requests() -> None:
@@ -87,7 +88,7 @@ def test_table_requests() -> None:
     assert gw.delete("oauth_codes", {"code_hash": "c"}) == [{"id": "gone"}]
 
     get, upsert, insert, patch, delete = seen
-    assert get.url.path == "/api/database/records/folders"
+    assert get.url.path == "/rest/v1/folders"
     assert dict(get.url.params) == {
         "select": "*",
         "user_id": f"eq.{USER}",
@@ -97,7 +98,8 @@ def test_table_requests() -> None:
         "limit": "1000",
         "offset": "0",
     }
-    assert get.headers["authorization"] == f"Bearer {KEY}"
+    assert get.headers["apikey"] == KEY
+    assert "authorization" not in get.headers  # secret keys aren't accepted as Bearer
     assert upsert.url.params["on_conflict"] == "folder_id,filename"
     assert "resolution=merge-duplicates" in upsert.headers["prefer"]
     assert json.loads(upsert.content) == [{"user_id": USER, "filename": "a b.md"}]  # arrays
@@ -123,39 +125,47 @@ def test_storage_requests() -> None:
 
     def handle(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        if request.url.host == "cdn.example":
-            assert "authorization" not in request.headers  # the admin key stays home
-            return httpx.Response(200, content=b"png")
         path = request.url.path
-        if path.endswith("/objects") and request.method == "GET":
-            assert request.url.params["prefix"] == f"{prefix}/"
-            keys = [f"{prefix}/diagrams/hld.png", f"{prefix}/notes.txt"]
+        if path == "/rest/v1/rpc/vault_objects":
+            assert json.loads(request.content) == {"prefix": prefix}
+            names = [f"{prefix}/diagrams/hld.png", f"{prefix}/notes.txt", f"{prefix}x/other"]
             return httpx.Response(
-                200, json={"data": [{"key": k, "size": 100 + i} for i, k in enumerate(keys)]}
+                200, json=[{"name": n, "size": 100 + i} for i, n in enumerate(names)]
             )
+        if "missing" in path:
+            return httpx.Response(400, json={"statusCode": "404", "error": "not_found"})
+        if path.startswith("/storage/v1/object/sign/"):
+            assert json.loads(request.content) == {"expiresIn": 3600}
+            return httpx.Response(200, json={"signedURL": "/object/sign/vault-assets/k?token=t"})
         if request.method == "GET":
-            if path.endswith("missing.png"):
-                return httpx.Response(404, json={"error": "STORAGE_NOT_FOUND"})
-            return httpx.Response(302, headers={"location": "https://cdn.example/x?sig=1"})
-        return httpx.Response(200, json={"key": "ok"})
+            return httpx.Response(200, content=b"png")
+        return httpx.Response(200, json={"Key": "ok"})
 
     gw = _gateway(httpx.MockTransport(handle))
-    assert gw.list_objects(prefix) == ["diagrams/hld.png", "notes.txt"]
-    assert gw.usage(prefix) == 201
+    assert gw.list_objects(prefix) == ["diagrams/hld.png", "notes.txt"]  # not the sibling
+    assert gw.usage(prefix) == 100 + 101 + 102
     gw.upload(f"{USER}/notes/_/a b.png", b"png", "image/png")
     upload = seen[-1]
-    assert upload.method == "PUT"
-    assert upload.url.raw_path.decode() == (
-        f"/api/storage/buckets/vault-assets/objects/{USER}/notes/_/a%20b.png"
+    assert upload.method == "POST"
+    assert (
+        upload.url.raw_path.decode() == f"/storage/v1/object/vault-assets/{USER}/notes/_/a%20b.png"
     )
-    assert b'name="file"' in upload.content and b"png" in upload.content
+    assert upload.headers["x-upsert"] == "true" and upload.headers["content-type"] == "image/png"
+    assert upload.content == b"png" and upload.headers["apikey"] == KEY
     assert gw.download(f"{USER}/x/y/ok.png") == b"png"
     assert gw.download(f"{USER}/x/y/missing.png") is None
-    # object_url stops at the 302 and never fetches the CDN.
-    cdn_hits = sum(r.url.host == "cdn.example" for r in seen)
-    assert gw.object_url(f"{USER}/x/y/ok.png") == "https://cdn.example/x?sig=1"
+    assert gw.object_url(f"{USER}/x/y/ok.png") == (
+        f"{URL}/storage/v1/object/sign/vault-assets/k?token=t"
+    )
     assert gw.object_url(f"{USER}/x/y/missing.png") is None
-    assert sum(r.url.host == "cdn.example" for r in seen) == cdn_hits
+
+
+def test_storage_errors_other_than_missing_raise() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": "InvalidJWT"})
+
+    with pytest.raises(GatewayError, match="400"):
+        _gateway(httpx.MockTransport(handle)).download(f"{USER}/x/y/a.png")
 
 
 def test_errors_never_leak_the_api_key() -> None:
@@ -179,4 +189,76 @@ def test_errors_never_leak_the_api_key() -> None:
     with pytest.raises(GatewayError, match="unfiltered"):
         gw.delete("folders", {})
     with pytest.raises(GatewayError, match="required"):
-        HttpInsForgeGateway("", "")
+        HttpSupabaseGateway("", "")
+
+
+# ---------------------------------------------------------------- Supabase Auth identity
+
+
+def _identity(handle: httpx.MockTransport) -> SupabaseIdentity:
+    return SupabaseIdentity(URL, "sb_publishable_x", transport=handle)
+
+
+def test_identity_requests() -> None:
+    seen: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        path = request.url.path
+        if path == "/auth/v1/token":
+            return httpx.Response(200, json={"access_token": "a", "user": {"id": USER}})
+        if path == "/auth/v1/signup":
+            return httpx.Response(200, json={"id": "pending", "identities": [{"id": "i"}]})
+        return httpx.Response(200, json={"access_token": "a", "user": {"id": USER}})
+
+    idn = _identity(httpx.MockTransport(handle))
+    assert idn.sign_in("a@example.com", "pw") == USER
+    assert idn.sign_up("a@example.com", "pw") == SignUpResult(None, True)
+    assert idn.verify_email("a@example.com", "123456") == USER
+
+    token, signup, verify = seen
+    assert token.url.params["grant_type"] == "password"
+    assert token.headers["apikey"] == "sb_publishable_x"
+    assert json.loads(token.content) == {"email": "a@example.com", "password": "pw"}
+    assert json.loads(signup.content) == {"email": "a@example.com", "password": "pw"}
+    assert json.loads(verify.content) == {
+        "type": "email",
+        "email": "a@example.com",
+        "token": "123456",
+    }
+
+
+def test_identity_signup_without_confirmation_and_existing_accounts() -> None:
+    def signed_in(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"access_token": "a", "user": {"id": USER}})
+
+    assert _identity(httpx.MockTransport(signed_in)).sign_up("a@x.io", "pw") == SignUpResult(
+        USER, False
+    )
+
+    def existing(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"id": "fake", "identities": []})
+
+    with pytest.raises(IdentityError, match="already exists"):
+        _identity(httpx.MockTransport(existing)).sign_up("a@x.io", "pw")
+
+
+def test_identity_errors_are_readable() -> None:
+    def bad(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            json={
+                "code": 400,
+                "error_code": "invalid_credentials",
+                "msg": "Invalid login credentials",
+            },
+        )
+
+    with pytest.raises(IdentityError, match="Invalid login credentials"):
+        _identity(httpx.MockTransport(bad)).sign_in("a@x.io", "nope")
+
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route")
+
+    with pytest.raises(IdentityError, match="unreachable"):
+        _identity(httpx.MockTransport(down)).sign_in("a@x.io", "pw")

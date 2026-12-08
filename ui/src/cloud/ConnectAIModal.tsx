@@ -1,4 +1,4 @@
-import type { InsForgeClient } from "@insforge/sdk";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { KeyRound, Loader2, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { ConfigTabs, CopyButton } from "../components/ConfigTabs";
@@ -43,11 +43,11 @@ export function ConnectAIModal({
   mcpUrl,
   onClose,
 }: {
-  client: InsForgeClient;
+  client: SupabaseClient;
   mcpUrl: string;
   onClose: () => void;
 }) {
-  const db = client.database;
+  const db = client;
   const [rows, setRows] = useState<TokenRow[]>([]);
   const [label, setLabel] = useState("My AI client");
   const [fresh, setFresh] = useState<string | null>(null); // shown once, never stored

@@ -13,9 +13,9 @@
 | Build (UI)    | `cd ui && npm run build` (tsc typecheck + vite build)            |
 | Test (UI)     | `cd ui && npm test` (vitest)                                     |
 | Run viewer    | `uv run python -m reporecall.cli ui`                             |
-| Hosted server | `uv run python -m reporecall.cli serve` (needs `INSFORGE_URL`, `INSFORGE_API_KEY`, `INSFORGE_ANON_KEY`, `REPORECALL_PUBLIC_URL`) |
-| UI cloud mode | `VITE_INSFORGE_URL=... VITE_INSFORGE_ANON_KEY=... npm run dev`   |
-| Migrations    | `npx -y @insforge/cli db migrations new <name>` / `up --all`     |
+| Hosted server | `uv run python -m reporecall.cli serve` (needs `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_PUBLISHABLE_KEY`, `REPORECALL_PUBLIC_URL`) |
+| UI cloud mode | `VITE_SUPABASE_URL=... VITE_SUPABASE_PUBLISHABLE_KEY=... npm run dev` |
+| Migrations    | `npx supabase migration new <name>`, then `npx supabase db push` (linked project) |
 | Deploy        | `gcloud run deploy reporecall --source . ...` (`docs/deployment.md`) |
 
 ## General
@@ -68,9 +68,9 @@
   and generated PDFs/PNGs (`tests/helpers.py`).
 - Cloud code is tested offline. `FakeGateway` (`tests/gateway_fake.py`,
   in-memory) backs the `StorageBackend` contract tests and the OAuth flow
-  tests; `httpx.MockTransport` checks `HttpInsForgeGateway`'s requests. The
+  tests; `httpx.MockTransport` checks `HttpSupabaseGateway`'s and `SupabaseIdentity`'s requests. The
   OAuth tests drive a real uvicorn server over HTTP (register, authorize,
-  login, token, refresh, revoke) with a fake identity. Live InsForge checks
+  login, token, refresh, revoke) with a fake identity. Live Supabase checks
   stay out of the suite: they ran from scratch scripts during development.
 - A change to `web/parsing.py` or `ui/src/lib/parsing.ts` updates the shared
   fixtures in `tests/fixtures/parsing/`. Both test suites read them.
@@ -86,7 +86,7 @@
 - Render user Markdown through `components/Markdown.tsx`; it resolves vault
   images and code refs and keeps Python dunders literal.
 - Components get data only through the `DataSource` interface in
-  `ui/src/data/`. They never call `fetch` or `@insforge/sdk` directly, so local and
+  `ui/src/data/`. They never call `fetch` or supabase-js directly, so local and
   cloud modes share every view.
 
 ## File Organization

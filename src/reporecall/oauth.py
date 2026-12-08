@@ -7,13 +7,13 @@ PKCE). The MCP SDK supplies the protocol endpoints; this module supplies:
   `VaultGateway`. Codes and tokens are random, and only their SHA-256 is stored.
   Access tokens live 1 hour, refresh tokens 30 days, and refresh rotates both. Manual
   `rr_` tokens made in the web UI are accepted too, for clients that send a header.
-- `InsForgeIdentity`: checks email and password against InsForge auth, and handles
+- `SupabaseIdentity`: checks email and password against Supabase Auth, and handles
   sign-up and the 6-digit email verification code.
 - `login_routes`: the `/login` page that `/authorize` sends the user to. The pending
   authorization request travels in a signed, expiring blob, so any instance can finish
   it (the server is stateless).
 
-The account is the InsForge user; its id becomes the token's `subject`, which picks the
+The account is the Supabase Auth user; its id becomes the token's `subject`, which picks the
 vault every tool call works on.
 """
 
@@ -118,7 +118,7 @@ class LoginRequestSigner:
         return data
 
 
-# ---------------------------------------------------------------- identity (InsForge auth)
+# ---------------------------------------------------------------- identity (Supabase Auth)
 
 
 class IdentityError(Exception):
@@ -141,34 +141,36 @@ class Identity(Protocol):
         """The user id once the emailed 6-digit code checks out."""
 
 
-class InsForgeIdentity:
-    """InsForge auth over REST, as a trusted server client (`client_type=server`)."""
+class SupabaseIdentity:
+    """Supabase Auth (GoTrue) over REST with the publishable key, as any client would."""
 
     def __init__(
         self,
         url: str,
-        anon_key: str,
+        publishable_key: str,
         *,
         transport: httpx.BaseTransport | None = None,
         timeout: float = 20.0,
     ) -> None:
         self._http = httpx.Client(
-            base_url=url.rstrip("/"),
-            headers={"Authorization": f"Bearer {anon_key}"},
-            params={"client_type": "server"},
+            base_url=url.rstrip("/") + "/auth/v1",
+            headers={"apikey": publishable_key},
             transport=transport,
             timeout=timeout,
         )
 
-    def _post(self, path: str, body: dict[str, str]) -> dict[str, Any]:
+    def _post(self, path: str, body: dict[str, str], **params: str) -> dict[str, Any]:
         try:
-            response = self._http.post(path, json=body)
+            response = self._http.post(path, json=body, params=params)
         except httpx.HTTPError:
             raise IdentityError("The sign-in service is unreachable. Try again.") from None
-        data: dict[str, Any] = response.json() if response.content else {}
+        try:
+            data: dict[str, Any] = response.json() if response.content else {}
+        except ValueError:
+            data = {}
         if not response.is_success:
-            message = str(data.get("message") or "Request failed.")
-            raise IdentityError(message[:200])
+            message = data.get("msg") or data.get("error_description") or data.get("message")
+            raise IdentityError(str(message or "Request failed.")[:200])
         return data
 
     @staticmethod
@@ -179,18 +181,22 @@ class InsForgeIdentity:
         return str(user["id"])
 
     def sign_in(self, email: str, password: str) -> str:
-        return self._user_id(
-            self._post("/api/auth/sessions", {"email": email, "password": password})
-        )
+        data = self._post("/token", {"email": email, "password": password}, grant_type="password")
+        return self._user_id(data)
 
     def sign_up(self, email: str, password: str) -> SignUpResult:
-        data = self._post("/api/auth/users", {"email": email, "password": password})
-        if data.get("requireEmailVerification"):
-            return SignUpResult(None, True)
-        return SignUpResult(self._user_id(data), False)
+        data = self._post("/signup", {"email": email, "password": password})
+        if data.get("access_token"):  # email confirmation is off: signed in already
+            return SignUpResult(self._user_id(data), False)
+        # Confirmation on: the reply is the user. For an email that's already registered,
+        # Supabase returns a stand-in user with no identities and sends no code.
+        if data.get("identities") == []:
+            raise IdentityError("An account with this email already exists. Sign in instead.")
+        return SignUpResult(None, True)
 
     def verify_email(self, email: str, code: str) -> str:
-        return self._user_id(self._post("/api/auth/email/verify", {"email": email, "otp": code}))
+        data = self._post("/verify", {"type": "email", "email": email, "token": code})
+        return self._user_id(data)
 
 
 # ---------------------------------------------------------------- the OAuth provider

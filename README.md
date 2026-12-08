@@ -10,7 +10,7 @@ workflows with real `file:line` references, Q&A) into a local vault at
 - local vault, GitHub AST harness and stdio MCP server;
 - Mermaid → PNG diagrams and resume ingestion;
 - a live vault viewer;
-- a multi-user cloud mode on InsForge + Google Cloud Run: create an account, then connect any
+- a multi-user cloud mode on Supabase + Google Cloud Run: create an account, then connect any
   chatbot that supports remote MCP (claude.ai, ChatGPT, Claude Code, Gemini CLI) with OAuth.
 
 Phase 4 has offline tests only; it hasn't run against a live deployment yet. See
@@ -106,11 +106,11 @@ UI development with hot reload: run `reporecall ui --no-open` (API on :8765), th
 ## Cloud mode
 
 Run the hosted server with `reporecall serve` (or the `Dockerfile`, deployed to Cloud Run). It
-needs `INSFORGE_URL`, `INSFORGE_API_KEY`, `INSFORGE_ANON_KEY` and `REPORECALL_PUBLIC_URL`, and
+needs `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_PUBLISHABLE_KEY` and `REPORECALL_PUBLIC_URL`, and
 serves three things from one origin:
 - streamable HTTP MCP at `/mcp`;
 - an OAuth 2.1 server (discovery, dynamic client registration, PKCE) whose `/login` page signs
-  users in or up against InsForge, so a chatbot needs only the server URL;
+  users in or up against Supabase Auth, so a chatbot needs only the server URL;
 - the web viewer at `/`, with sign-up, realtime updates and a **Connect AI** dialog that shows
   the URL, lists connected apps and creates personal tokens for header-only clients.
 
@@ -121,7 +121,7 @@ The cloud differs from the local server in four ways:
 - resumes are text only.
 
 Resumes are never uploaded to RepoRecall. You share the resume with your AI client, and notes
-are saved only when you agree. For the InsForge + Cloud Run setup, see
+are saved only when you agree. For the Supabase + Cloud Run setup, see
 [docs/deployment.md](docs/deployment.md).
 
 ## Tools

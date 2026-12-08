@@ -1,6 +1,6 @@
 """Watch the local vault with watchdog and fan events out to SSE subscribers.
 
-Local-only: the cloud viewer uses InsForge Realtime instead.
+Local-only: the cloud viewer uses Supabase Realtime instead.
 """
 
 from __future__ import annotations

@@ -366,8 +366,20 @@ bucket, realtime), the OAuth chain from a real client, then delete them.
     Connect AI with the server URL, no app errors (only the old favicon 404).
   - Unit 7: docs (architecture, overview, code standards, workflow rules, CLAUDE.md,
     README, `docs/deployment.md` rewritten for Supabase).
-  - Left: unit 5 deploy (Secret Manager `supabase-secret-key`, Cloud Run env, Cloud
-    Scheduler keep-alive) and unit 6 data import, both waiting on the user's go-ahead.
+  - Unit 5 (2026-12-08): committed `ee02845`, pushed, deployed `reporecall-00006` with
+    `SUPABASE_*` env and secret `supabase-secret-key` (InsForge env/secret removed from the
+    service; the `insforge-api-key` secret itself is still in Secret Manager, unused).
+    Verified: `/health`, `/health/db`, 401 on `/mcp`, OAuth discovery, app-config holds no
+    secret. Cloud Scheduler `reporecall-keepalive` (06:17 UTC daily) → `/health/db`; a manual
+    run reached the service with 200.
+  - Unit 6: the user's account (confirmed through the email link before the template was
+    fixed) received 4 folders and 18 documents from the InsForge backup; 0 cross-questions
+    existed. Diagram PNGs are gone (backup had metadata only).
+  - Auth email: SMTP was already Gmail; set by the user in the dashboard: Site URL = the
+    Cloud Run URL, OTP length 6 (new projects default to 8), subject "Confirm your
+    RepoRecall account" (no code in the subject, the user's call), body from
+    `supabase/templates/confirm_signup.html` (app palette, code box, no link). A test
+    sign-up delivered a 6-digit code; test accounts deleted.
 
 ## Next Up
 
@@ -378,7 +390,8 @@ bucket, realtime), the OAuth chain from a real client, then delete them.
 
 ## Open Questions
 
-- Phase 7: the 18 diagram PNGs referenced by the restored documents are gone (the InsForge
+- Phase 7: the 18 diagram PNGs referenced by the restored documents are gone (user knows;
+  they can ask a chatbot to re-render) (the InsForge
   backup has their metadata, not their bytes, and the documents hold no Mermaid source).
   Leave the broken image links for the user's chatbot to regenerate, or strip them?
 

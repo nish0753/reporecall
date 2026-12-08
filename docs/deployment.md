@@ -66,17 +66,11 @@ hour. Real sign-ups need custom SMTP:
   - password: a Google **app password** (needs 2-Step Verification), never the account
     password;
   - sender name `RepoRecall`.
-- **Confirm signup template:** it must contain `{{ .Token }}`, the 6-digit code that the
-  viewer and `/login` ask for. Leave out `{{ .ConfirmationURL }}`, because RepoRecall doesn't
-  use the link:
-
-  ```html
-  <h2>Confirm your RepoRecall account</h2>
-  <p>Enter this code to finish signing up:</p>
-  <p style="font-size:24px;font-weight:bold;letter-spacing:4px">{{ .Token }}</p>
-  <p>The code expires in 1 hour. If you didn't sign up, ignore this email.</p>
-  ```
-
+- **Confirm signup template:** subject `Confirm your RepoRecall account` (keep the code out of
+  the subject). Body: `supabase/templates/confirm_signup.html` without its first comment
+  line. It must contain `{{ .Token }}`, the 6-digit code that the viewer and `/login` ask for,
+  and no `{{ .ConfirmationURL }}`, because RepoRecall doesn't use the link. Set **Email OTP
+  Length** to 6 (new projects default to 8).
 - **Settings:** keep email sign-up on and confirmation required (`mailer_autoconfirm` false).
   Set the Site URL (Authentication → URL Configuration) to the Cloud Run URL.
 

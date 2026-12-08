@@ -70,7 +70,7 @@ hour. Real sign-ups need custom SMTP:
   the subject). Body: `supabase/templates/confirm_signup.html` without its first comment
   line. It must contain `{{ .Token }}`, the 6-digit code that the viewer and `/login` ask for,
   and no `{{ .ConfirmationURL }}`, because RepoRecall doesn't use the link. Set **Email OTP
-  Length** to 6 (new projects default to 8).
+  Length** to 6 (new projects default to 8) and the expiry to 300 s, which the email states as 5 minutes.
 - **Settings:** keep email sign-up on and confirmation required (`mailer_autoconfirm` false).
   Set the Site URL (Authentication → URL Configuration) to the Cloud Run URL.
 

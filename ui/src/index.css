@@ -71,6 +71,8 @@
   --text-2xl: 1.75rem;
   --shadow-sm: 0 1px 2px 0 rgb(var(--shadow-color) / 0.06), 0 1px 3px 0 rgb(var(--shadow-color) / 0.05);
   --shadow-xl: 0 20px 40px -12px rgb(var(--shadow-color) / 0.25);
+  --shadow-lift: 0 22px 44px -14px rgb(var(--shadow-color) / 0.30), 0 6px 14px -6px rgb(var(--shadow-color) / 0.14);
+  --ease-out-soft: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
 html, body, #root { height: 100%; }
@@ -183,7 +185,46 @@ body {
   }
 }
 
+@keyframes modal-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Interactive cards: lift, grow slightly, deepen the shadow and tint the border on hover,
+   with a soft accent glow that follows the cursor (--mx/--my come from lib/spotlight.ts).
+   Only for real pointers; touch screens and reduced-motion users get a static card. */
+.lift {
+  transition: transform 260ms var(--ease-out-soft), box-shadow 260ms var(--ease-out-soft),
+    border-color 300ms ease, background-color 700ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .lift:hover {
+    transform: translateY(-5px) scale(1.02);
+    box-shadow: var(--shadow-lift);
+    border-color: color-mix(in srgb, var(--accent-primary) 45%, var(--border-default));
+    background-image: radial-gradient(
+      420px circle at var(--mx, 50%) var(--my, 50%),
+      color-mix(in srgb, var(--accent-primary) 10%, transparent),
+      transparent 65%
+    );
+  }
+}
+
+/* Buttons press in slightly when clicked; full-width rows (sidebar items, Q&A headers) don't. */
+button:not(:disabled):not(.w-full):active,
+a.press:active {
+  transform: scale(0.97);
+}
+button,
+a.press {
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+  transition-duration: 150ms;
+  transition-timing-function: ease;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .lift:hover { transform: none; }
+  button:not(:disabled):active, a.press:active { transform: none; }
   * {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;

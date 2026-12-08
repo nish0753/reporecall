@@ -130,6 +130,20 @@ pattern repeats.
       (`mcp-remote`), Cursor and Gemini CLI.
   - Code pills link to GitHub only, with no inline snippet.
 
+### Motion and hover (2026-12-08)
+
+- Cards use the `.lift` class (`src/index.css`): on hover they rise 5px and scale to 1.02,
+  with `--shadow-lift`, an accent-tinted border and a soft accent glow that follows the
+  cursor (`--mx`/`--my`, set by `lib/spotlight.ts` on pointermove). Applied to workflow
+  step cards, Q&A cards, cross-question entries, download cards and the landing's step,
+  feature and chatbot cards. New card-like surfaces should use `.lift` too.
+- Only for `(hover: hover) and (pointer: fine)`: touch screens get static cards.
+  `prefers-reduced-motion` turns off the lift, press and modal animations.
+- Buttons press to 0.97 on `:active` (not full-width rows). Modals fade and scale in
+  (`modal-in`); `Modal` takes `size="sm"` for confirmations.
+- Sign out asks first (`cloud/SignOutDialog.tsx`): Cancel is focused, the danger button
+  signs out this browser only (`scope: "local"`) and returns to the landing page.
+
 ## Icons
 
 Lucide React, stroke icons only: `h-4 w-4` inline and `h-5 w-5` in buttons.

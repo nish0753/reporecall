@@ -9,6 +9,7 @@ import type { CloudConfigShape } from "../lib/cloudConfig";
 import { authRoute, isAuthHash, SIGNIN_HASH, SIGNUP_HASH } from "../lib/authRoute";
 import { Landing } from "./Landing";
 import { SignIn } from "./SignIn";
+import { SignOutDialog } from "./SignOutDialog";
 
 export type CloudConfig = CloudConfigShape;
 
@@ -20,6 +21,7 @@ export function CloudApp({ config }: { config: CloudConfig }) {
   );
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const [connectOpen, setConnectOpen] = useState(false);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [hash, setHash] = useState(() => window.location.hash);
 
   useEffect(() => {
@@ -82,9 +84,23 @@ export function CloudApp({ config }: { config: CloudConfig }) {
         account={{
           email: user.email ?? "",
           onConnectAI: () => setConnectOpen(true),
-          onSignOut: () => void client.auth.signOut().then(() => setUser(null)),
+          onSignOut: () => setConfirmSignOut(true),
         }}
       />
+      {confirmSignOut && (
+        <SignOutDialog
+          email={user.email ?? ""}
+          onClose={() => setConfirmSignOut(false)}
+          onConfirm={async () => {
+            await client.auth.signOut({ scope: "local" }); // this browser only
+            setConfirmSignOut(false);
+            // A deliberate sign-out goes to the landing page, not "sign in to see this document".
+            history.replaceState(null, "", window.location.pathname);
+            setHash("");
+            setUser(null);
+          }}
+        />
+      )}
       {connectOpen && (
         <ConnectAIModal client={client} mcpUrl={config.mcpUrl} onClose={() => setConnectOpen(false)} />
       )}

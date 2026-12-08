@@ -26,7 +26,7 @@ export function WorkflowView({ workflow }: { workflow: Workflow }) {
             </div>
             <article
               data-testid="step-card"
-              className="mb-1 min-w-0 flex-1 rounded-xl border border-line bg-surface p-5 shadow-sm"
+              className="lift mb-1 min-w-0 flex-1 rounded-xl border border-line bg-surface p-5 shadow-sm"
             >
               <h3 className="text-[1.0625rem] leading-snug font-semibold">
                 <Markdown content={step.title} inline />
@@ -81,7 +81,7 @@ export function QAView({
 function QACard({ question, answer, recall }: { question: string; answer: string; recall: boolean }) {
   const [shown, setShown] = useState(!recall);
   return (
-    <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-sm">
+    <div className="lift overflow-hidden rounded-xl border border-line bg-surface shadow-sm">
       <button
         type="button"
         onClick={() => setShown((s) => !s)}
@@ -135,7 +135,7 @@ export function CrossQuestionsView({ entries, docKey }: { entries: CrossQuestion
             <article
               key={entryKey(e)}
               data-testid="qa-card"
-              className={`rounded-lg border bg-surface p-4 transition-colors duration-700 ${
+              className={`lift rounded-lg border bg-surface p-4 ${
                 fresh ? "border-live/60 bg-live/[0.04] ring-1 ring-live/30" : "border-line"
               }`}
             >
@@ -239,7 +239,7 @@ export function DownloadView({ space, folder, path }: { space: Space; folder: st
   return (
     <div data-testid="download-view">
       <FileTitle path={path} />
-      <div className="mt-6 flex items-start gap-4 rounded-xl border border-line bg-surface p-5 shadow-sm">
+      <div className="lift mt-6 flex items-start gap-4 rounded-xl border border-line bg-surface p-5 shadow-sm">
         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-subtle text-accent">
           <FileDown className="h-5 w-5" />
         </div>

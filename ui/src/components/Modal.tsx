@@ -7,11 +7,14 @@ export function Modal({
   subtitle,
   onClose,
   children,
+  size = "md",
 }: {
   title: string;
   subtitle?: string;
   onClose: () => void;
   children: ReactNode;
+  /** "sm" for short confirmations. */
+  size?: "sm" | "md";
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -28,7 +31,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="modal-title"
-        className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-t-2xl border border-line bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl sm:max-h-[90vh] sm:rounded-2xl sm:p-7"
+        className={`max-h-[92dvh] w-full ${size === "sm" ? "max-w-md" : "max-w-2xl"} overflow-y-auto rounded-t-2xl border border-line bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl sm:max-h-[90vh] sm:rounded-2xl sm:p-7 animate-[modal-in_180ms_var(--ease-out-soft)]`}
         onClick={(e) => e.stopPropagation()}
       >
         <div aria-hidden className="mx-auto -mt-1 mb-3 h-1 w-10 rounded-full bg-line sm:hidden" />

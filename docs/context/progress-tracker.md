@@ -293,6 +293,15 @@ Verification:
   repo's visibility has to be changed by the user (no `gh` CLI here); there's no LICENSE
   file, so the code isn't licensed for reuse.
 
+## UI polish: hover lift and sign-out confirmation (2026-12-08): built, not committed
+
+- `.lift` cards (lift, 1.02 scale, cursor-following glow), button press, modal animation,
+  all off on touch and with reduced motion; `lib/spotlight.ts` + tests.
+- Sign out opens a confirmation dialog, then goes to the landing page (the vault hash is
+  cleared so it doesn't land on "sign in").
+- Checked live in headless Chrome against Supabase (light and dark, landing page, cancel
+  keeps the session, sign-out survives a reload); 271 Python and 35 UI tests, lint clean.
+
 ## Phase 7 (planned 2026-12-08): move the cloud backend from InsForge to Supabase
 
 Why: InsForge's cloud is winding down. Project `reporecall` was paused on 2026-12-08 and

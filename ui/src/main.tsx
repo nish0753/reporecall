@@ -5,6 +5,7 @@ import type { CloudConfig } from "./cloud/CloudApp";
 import { localSource } from "./data/local";
 import { DataContext } from "./data/source";
 import { cloudConfigFrom } from "./lib/cloudConfig";
+import { installSpotlight } from "./lib/spotlight";
 import "./index.css";
 
 // Loaded only in cloud mode, so the local viewer never downloads supabase-js.
@@ -31,6 +32,8 @@ async function loadCloudConfig(): Promise<CloudConfig | null> {
     return null;
   }
 }
+
+installSpotlight();
 
 void loadCloudConfig().then((cloud) => {
   createRoot(document.getElementById("root")!).render(

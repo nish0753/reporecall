@@ -283,7 +283,7 @@ function HowItWorks({ onSignUp }: { onSignUp: () => void }) {
     >
       <ol className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
         {steps.map((s, i) => (
-          <li key={s.title} className="relative rounded-2xl border border-line bg-surface p-6 shadow-sm">
+          <li key={s.title} className="lift relative rounded-2xl border border-line bg-surface p-6 shadow-sm">
             <div className="flex items-center justify-between">
               <IconTile icon={s.icon} />
               <span className="text-sm font-semibold text-muted">Step {i + 1}</span>
@@ -359,7 +359,7 @@ function Features() {
     >
       <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
         {items.map((f) => (
-          <div key={f.title} className="rounded-2xl border border-line bg-surface p-6 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
+          <div key={f.title} className="lift rounded-2xl border border-line bg-surface p-6 shadow-sm">
             <IconTile icon={f.icon} />
             <h3 className="mt-5 text-[17px] font-semibold tracking-tight">{f.title}</h3>
             <p className="mt-2 text-[15px] leading-relaxed text-muted">{f.body}</p>
@@ -430,7 +430,7 @@ function Clients({ onSignUp }: { onSignUp: () => void }) {
     >
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {clients.map(([name, how]) => (
-          <div key={name} className="rounded-2xl border border-line bg-surface p-5 shadow-sm">
+          <div key={name} className="lift rounded-2xl border border-line bg-surface p-5 shadow-sm">
             <p className="text-[17px] font-semibold">{name}</p>
             <p className="mt-1 text-sm leading-relaxed text-muted">{how}</p>
           </div>
